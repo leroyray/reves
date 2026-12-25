@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { Columns2, Pin, Plus, Rows2, X } from 'lucide-react'
+import { displayFileName } from '@shared/utils'
 import { MODULES, type LayoutNode, type LeafPane, type TabItem } from '@shared/types'
 import { getOpenPaneCount, useAppStore } from '@/store/useAppStore'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon, ModuleIcon } from './IconHelper'
+import { ErrorBoundary } from './ErrorBoundary'
 import { FilePreview } from './FilePreview'
 import { ModulePlaceholder } from '@/modules/ModulePlaceholder'
 import { SettingsView } from '@/modules/SettingsView'
@@ -34,6 +36,7 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
   const splitActivePane = useAppStore((s) => s.splitActivePane)
   const closeSplitPane = useAppStore((s) => s.closeSplitPane)
   const openModule = useAppStore((s) => s.openModule)
+  const hideMd = useAppStore((s) => s.config.settings.hideMarkdownExtension)
 
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(
     null
@@ -197,7 +200,9 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
                 ) : (
                   <FileTypeIcon extension={getTabExtension(tab)} className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span className="truncate">{tab.title}</span>
+                <span className="truncate">
+                  {tab.kind === 'file' ? displayFileName(tab.title, hideMd) : tab.title}
+                </span>
                 {!tab.pinned && (
                   <button
                     type="button"
@@ -267,7 +272,10 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
             </button>
           </div>
         ) : activeTab.kind === 'file' && activeTab.filePath ? (
-          <FilePreview filePath={activeTab.filePath} />
+          // One broken file must not take the whole app down
+          <ErrorBoundary key={activeTab.id} fallbackTitle="This file could not be displayed">
+            <FilePreview filePath={activeTab.filePath} />
+          </ErrorBoundary>
         ) : activeTab.moduleId === 'settings' ? (
           <SettingsView />
         ) : activeTab.moduleId === 'notes' ? (

@@ -14,6 +14,7 @@ import type {
   NoteMeta,
   OperationResult,
   SearchResult,
+  VaultFile,
   VaultSearchHit,
   Workspace,
   WorkspaceMetadata
@@ -37,6 +38,8 @@ export interface RevesAPI {
   app: {
     getInitialState: () => Promise<InitialAppState>
     getInfo: () => Promise<{ version: string; userDataPath: string; platform: NodeJS.Platform }>
+    openUrl: (url: string) => Promise<OperationResult<void>>
+    onFlushRequest: (cb: () => Promise<void>) => () => void
   }
   window: {
     minimize: () => Promise<void>
@@ -103,6 +106,7 @@ export interface RevesAPI {
   index: {
     rebuild: () => Promise<OperationResult<void>>
     listNotes: () => Promise<OperationResult<NoteMeta[]>>
+    listFiles: () => Promise<OperationResult<VaultFile[]>>
     search: (query: string, limit?: number) => Promise<OperationResult<VaultSearchHit[]>>
     getBacklinks: (filePath: string) => Promise<OperationResult<BacklinkEntry[]>>
     resolveLink: (rawTarget: string, fromFilePath?: string) => Promise<OperationResult<string | null>>
@@ -122,7 +126,15 @@ export interface RevesAPI {
 const api: RevesAPI = {
   app: {
     getInitialState: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INITIAL_STATE),
-    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO)
+    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO),
+    openUrl: (url) => ipcRenderer.invoke(IPC_CHANNELS.APP_OPEN_URL, url),
+    onFlushRequest: (cb) => {
+      const listener = (): void => {
+        cb().finally(() => ipcRenderer.send(IPC_CHANNELS.APP_FLUSH_DONE))
+      }
+      ipcRenderer.on(IPC_CHANNELS.APP_FLUSH_REQUEST, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.APP_FLUSH_REQUEST, listener)
+    }
   },
   window: {
     minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
@@ -189,6 +201,7 @@ const api: RevesAPI = {
   index: {
     rebuild: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_REBUILD),
     listNotes: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_NOTES),
+    listFiles: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_FILES),
     search: (query, limit) => ipcRenderer.invoke(IPC_CHANNELS.INDEX_SEARCH, query, limit),
     getBacklinks: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.INDEX_GET_BACKLINKS, filePath),
     resolveLink: (rawTarget, fromFilePath) =>

@@ -8,6 +8,7 @@ import type {
   GraphEdge,
   GraphNode,
   NoteMeta,
+  VaultFile,
   VaultSearchHit
 } from '@shared/types'
 import { REVES_DIR_NAME } from './workspaceService'
@@ -15,7 +16,7 @@ import { assertPathInsideRoot } from './fileService'
 
 const IGNORED_DIRS = new Set([REVES_DIR_NAME, '.git', 'node_modules'])
 const WIKI_LINK_RE = /(!?)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g
-const INLINE_TAG_RE = /(?:^|[\s(])#([a-zA-Z0-9_/-]+)/g
+const INLINE_TAG_RE = /(?:^|[\s(])#(?=[^\s]*[\p{L}_])([\p{L}\p{N}_/-]+)/gu
 const HEADING_RE = /^#{1,6}\s+(.+)$/gm
 
 interface IndexedNote extends NoteMeta {
@@ -59,7 +60,16 @@ export class IndexService {
   private notes = new Map<string, IndexedNote>() // keyed by normalized lowercase path
   private allFiles = new Map<
     string,
-    { path: string; relativePath: string; name: string; ext: string; folder: string; size: number }
+    {
+      path: string
+      relativePath: string
+      name: string
+      ext: string
+      folder: string
+      size: number
+      createdAt: number
+      modifiedAt: number
+    }
   >()
   private allFolders = new Set<string>()
   private searchIndex: MiniSearch<{
@@ -107,8 +117,13 @@ export class IndexService {
         const ext = path.extname(entry.name).toLowerCase()
         const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel)
         let size = 0
+        let createdAt = 0
+        let modifiedAt = 0
         try {
-          size = (await fs.stat(fullPath)).size
+          const stat = await fs.stat(fullPath)
+          size = stat.size
+          createdAt = stat.birthtimeMs
+          modifiedAt = stat.mtimeMs
         } catch {
           // Ignore
         }
@@ -118,7 +133,9 @@ export class IndexService {
           name: entry.name,
           ext,
           folder,
-          size
+          size,
+          createdAt,
+          modifiedAt
         })
         if (ext === '.md' || ext === '.markdown') {
           await this.indexSingleFile(fullPath)
@@ -134,8 +151,13 @@ export class IndexService {
     const rel = path.relative(this.workspaceRoot, resolved).replace(/\\/g, '/')
     const folder = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel)
     let size = 0
+    let createdAt = 0
+    let modifiedAt = 0
     try {
-      size = (await fs.stat(resolved)).size
+      const stat = await fs.stat(resolved)
+      size = stat.size
+      createdAt = stat.birthtimeMs
+      modifiedAt = stat.mtimeMs
     } catch {
       // Ignore
     }
@@ -145,7 +167,9 @@ export class IndexService {
       name: path.basename(resolved),
       ext,
       folder,
-      size
+      size,
+      createdAt,
+      modifiedAt
     })
     if (ext === '.md' || ext === '.markdown') {
       await this.indexSingleFile(resolved)
@@ -291,6 +315,20 @@ export class IndexService {
     return Array.from(this.notes.values())
       .map(({ bodyText: _b, rawLines: _l, rawLinks: _r, ...meta }) => meta)
       .sort((a, b) => b.modifiedAt - a.modifiedAt)
+  }
+
+  listFiles(): VaultFile[] {
+    return Array.from(this.allFiles.entries()).map(([key, file]) => {
+      const note = this.notes.get(key)
+      return {
+        ...file,
+        ext: file.ext.replace(/^\./, ''),
+        stem: file.name.slice(0, file.name.length - file.ext.length),
+        tags: note?.tags ?? [],
+        links: note?.outgoingLinks ?? [],
+        properties: note?.frontmatter ?? {}
+      }
+    })
   }
 
   listTags(): { tag: string; count: number }[] {

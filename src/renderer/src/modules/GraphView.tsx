@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  forceCenter,
   forceCollide,
   forceLink,
   forceManyBody,
   forceSimulation,
+  forceX,
+  forceY,
   type Simulation,
   type SimulationLinkDatum,
   type SimulationNodeDatum
 } from 'd3-force'
 import {
-  Compass,
   Filter,
   Maximize2,
   RotateCcw,
@@ -19,33 +19,37 @@ import {
   X
 } from 'lucide-react'
 import type { GraphData, GraphNode } from '@shared/types'
+import { isMarkdownPath, NO_TAGS } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { findLeafPane } from '@/utils/layoutTree'
 
-interface SimNode extends SimulationNodeDatum, GraphNode {}
+interface SimNode extends SimulationNodeDatum, GraphNode {
+  radius: number
+}
 interface SimLink extends SimulationLinkDatum<SimNode> {
   source: string | SimNode
   target: string | SimNode
 }
 
-const FOLDER_PALETTE = [
-  '#7c8cf5',
-  '#3ea89e',
-  '#d49a47',
-  '#d66f80',
-  '#9b7cf5',
-  '#5ea878',
-  '#5b8def',
-  '#c97ba5'
-]
+const DEFAULT_PHYSICS = { repel: 260, distance: 60, gravity: 0.05 }
 
-function hashColor(key: string): string {
-  let h = 0
-  for (let i = 0; i < key.length; i++) {
-    h = (h * 31 + key.charCodeAt(i)) | 0
-  }
-  return FOLDER_PALETTE[Math.abs(h) % FOLDER_PALETTE.length]
+/** Bigger files get bigger nodes. Logarithmic, so one huge PDF does not dwarf every note. */
+function nodeRadius(node: GraphNode): number {
+  if (!node.resolved) return 4
+  return Math.min(22, 4 + 1.9 * Math.log2(1 + node.size / 1024))
 }
+
+/** 0 at `from`, 1 at `to`, easing in between */
+function ramp(value: number, from: number, to: number): number {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Nodes fade in as they grow on screen. The faintest stay just visible, so the graph keeps its shape. */
+const nodeFade = (radiusOnScreen: number): number => 0.2 + 0.8 * ramp(radiusOnScreen, 1, 3.6)
+
+/** File names fade in over this zoom range */
+const nameFade = (zoom: number): number => ramp(zoom, 0.75, 1.1)
 
 export function GraphView(): JSX.Element {
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
@@ -73,22 +77,23 @@ export function GraphView(): JSX.Element {
   const [selectedFolder, setSelectedFolder] = useState('')
   const [selectedExt, setSelectedExt] = useState('')
   const [showUnresolved, setShowUnresolved] = useState(true)
-  const [colorBy, setColorBy] = useState<'folder' | 'tag' | 'uniform'>('folder')
   const [showControls, setShowControls] = useState(true)
 
   // Physics sliders
-  const [repelForce, setRepelForce] = useState(220)
-  const [linkDistance, setLinkDistance] = useState(95)
-  const [centerStrength, setCenterStrength] = useState(0.08)
+  const [repelForce, setRepelForce] = useState(DEFAULT_PHYSICS.repel)
+  const [linkDistance, setLinkDistance] = useState(DEFAULT_PHYSICS.distance)
+  const [centerStrength, setCenterStrength] = useState(DEFAULT_PHYSICS.gravity)
 
   // Interactive selection
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const simRef = useRef<Simulation<SimNode, SimLink> | null>(null)
   const nodesRef = useRef<SimNode[]>([])
   const linksRef = useRef<SimLink[]>([])
+  const hoveredRef = useRef<string | null>(null)
+  const requestDrawRef = useRef<() => void>(() => {})
+  const userMovedViewRef = useRef(false)
   const transformRef = useRef({ x: 0, y: 0, k: 1 })
   const dragStateRef = useRef<{
     type: 'pan' | 'node' | null
@@ -109,7 +114,10 @@ export function GraphView(): JSX.Element {
   useEffect(() => {
     if (!activeWorkspace) return
     window.reves.index.getGraph().then((res) => {
-      if (res.ok && res.data) setGraphData(res.data)
+      if (!res.ok || !res.data) return
+      const next = res.data
+      // Every autosave re-indexes. Keep the old object when nothing visible changed, so the graph stays still.
+      setGraphData((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
     })
   }, [activeWorkspace, indexRevision])
 
@@ -117,7 +125,10 @@ export function GraphView(): JSX.Element {
   const filteredGraph = useMemo(() => {
     let nodes = graphData.nodes.filter((n) => {
       if (!showUnresolved && !n.resolved) return false
-      if (selectedTag && !n.tags.includes(selectedTag)) return false
+      if (selectedTag === NO_TAGS) {
+        // Only notes can have tags, so attachments and missing notes do not count as untagged
+        if (!n.resolved || !isMarkdownPath(n.id) || n.tags.length > 0) return false
+      } else if (selectedTag && !n.tags.includes(selectedTag)) return false
       if (selectedFolder && n.folder !== selectedFolder) return false
       if (selectedExt && n.extension !== selectedExt) return false
       return true
@@ -158,165 +169,217 @@ export function GraphView(): JSX.Element {
     return { nodes, edges }
   }, [graphData, showUnresolved, selectedTag, selectedFolder, selectedExt, graphMode, activeNotePath, localDepth])
 
-  // Build & run d3-force simulation + render loop
+  // Layout. Hovering, searching and theming only redraw; they never disturb the simulation.
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    // Preserve previous positions for smoother updates
-    const prevPos = new Map(nodesRef.current.map((n) => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]))
+    const previous = new Map(nodesRef.current.map((n) => [n.id, n]))
+    const spread = 30 * Math.sqrt(filteredGraph.nodes.length)
+    let added = 0
     const simNodes: SimNode[] = filteredGraph.nodes.map((n, i) => {
-      const old = prevPos.get(n.id)
-      const angle = (i / Math.max(1, filteredGraph.nodes.length)) * Math.PI * 2
+      const old = previous.get(n.id)
+      if (!old) added++
+      const angle = i * 2.4 // Golden angle: an even spiral instead of a crowded ring
+      const r = spread * Math.sqrt((i + 1) / filteredGraph.nodes.length)
       return {
         ...n,
-        x: old ? old.x : Math.cos(angle) * 80,
-        y: old ? old.y : Math.sin(angle) * 80
+        radius: nodeRadius(n),
+        x: old?.x ?? Math.cos(angle) * r,
+        y: old?.y ?? Math.sin(angle) * r
       }
     })
-
-    const nodeById = new Map(simNodes.map((n) => [n.id.toLowerCase(), n]))
-    const simLinks: SimLink[] = filteredGraph.edges
-      .map((e): SimLink | null => {
-        const s = nodeById.get(e.source.toLowerCase())
-        const t = nodeById.get(e.target.toLowerCase())
-        if (!s || !t) return null
-        return { source: s, target: t }
-      })
-      .filter((x): x is SimLink => x !== null)
-
+    const byId = new Map(simNodes.map((n) => [n.id.toLowerCase(), n]))
+    const simLinks: SimLink[] = filteredGraph.edges.flatMap((e) => {
+      const source = byId.get(e.source.toLowerCase())
+      const target = byId.get(e.target.toLowerCase())
+      return source && target ? [{ source, target }] : []
+    })
     nodesRef.current = simNodes
     linksRef.current = simLinks
 
     const sim = forceSimulation<SimNode>(simNodes)
       .force(
         'link',
-        forceLink<SimNode, SimLink>(simLinks)
-          .id((d) => d.id)
-          .distance(linkDistance)
-          .strength(0.6)
+        // Measured edge to edge, with extra room around hubs so their neighbours fan out
+        forceLink<SimNode, SimLink>(simLinks).distance((l) => {
+          const s = l.source as SimNode
+          const t = l.target as SimNode
+          return linkDistance + s.radius + t.radius + 8 * Math.sqrt(Math.max(s.degree, t.degree))
+        })
       )
-      .force('charge', forceManyBody<SimNode>().strength(-repelForce))
-      .force('center', forceCenter(0, 0).strength(centerStrength))
-      .force('collide', forceCollide<SimNode>((d) => 12 + Math.min(d.degree, 8) * 1.5))
+      .force(
+        'charge',
+        forceManyBody<SimNode>()
+          .strength((n) => -repelForce * (0.6 + n.radius / 14))
+          .distanceMax(900)
+      )
+      .force('x', forceX<SimNode>(0).strength(centerStrength))
+      .force('y', forceY<SimNode>(0).strength(centerStrength))
+      .force('collide', forceCollide<SimNode>((n) => n.radius + 7))
+      .velocityDecay(0.5)
+      .alphaDecay(0.035)
+      .stop()
 
+    if (added > simNodes.length / 2) {
+      // First layout: settle most of it before showing anything, within a time budget
+      const deadline = performance.now() + 250
+      while (sim.alpha() > 0.05 && performance.now() < deadline) sim.tick()
+      if (!userMovedViewRef.current) fitView()
+    } else {
+      sim.alpha(0.25)
+    }
+    sim.on('tick', () => requestDrawRef.current())
+    sim.on('end', () => {
+      if (!userMovedViewRef.current) fitView()
+    })
+    sim.restart()
     simRef.current = sim
+    return () => {
+      sim.stop()
+    }
+  }, [filteredGraph, repelForce, linkDistance, centerStrength])
 
-    let rafId = 0
+  // Drawing, on demand
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+
     const draw = (): void => {
       const rect = canvas.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
-      if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
-        canvas.width = Math.floor(rect.width * dpr)
-        canvas.height = Math.floor(rect.height * dpr)
+      const w = Math.floor(rect.width * dpr)
+      const h = Math.floor(rect.height * dpr)
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w
+        canvas.height = h
       }
-
-      ctx.save()
-      ctx.scale(dpr, dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, rect.width, rect.height)
-
       const { x: tx, y: ty, k } = transformRef.current
       ctx.translate(rect.width / 2 + tx, rect.height / 2 + ty)
       ctx.scale(k, k)
 
-      const isLight = theme === 'light'
+      const css = getComputedStyle(document.documentElement)
+      const color = (name: string): string => css.getPropertyValue(name).trim()
+      const nodeColor = color('--fg-muted')
+      const textColor = color('--fg-primary')
       const needle = searchQuery.trim().toLowerCase()
-      const hovered = hoveredNodeId?.toLowerCase() ?? null
+      const hovered = hoveredRef.current
 
-      // Connected neighbors of hovered node
-      const neighborIds = new Set<string>()
+      const related = new Set<string>()
       if (hovered) {
-        neighborIds.add(hovered)
-        for (const l of simLinks) {
-          const s = (l.source as SimNode).id.toLowerCase()
-          const t = (l.target as SimNode).id.toLowerCase()
-          if (s === hovered) neighborIds.add(t)
-          if (t === hovered) neighborIds.add(s)
+        related.add(hovered)
+        for (const l of linksRef.current) {
+          const s = (l.source as SimNode).id
+          const t = (l.target as SimNode).id
+          if (s === hovered) related.add(t)
+          if (t === hovered) related.add(s)
         }
       }
 
-      // Draw links
-      for (const l of simLinks) {
+      for (const l of linksRef.current) {
         const s = l.source as SimNode
         const t = l.target as SimNode
-        if (s.x === undefined || s.y === undefined || t.x === undefined || t.y === undefined) continue
-        const isHighlighted =
-          hovered !== null &&
-          (s.id.toLowerCase() === hovered || t.id.toLowerCase() === hovered)
-
+        const lit = hovered !== null && (s.id === hovered || t.id === hovered)
         ctx.beginPath()
-        ctx.moveTo(s.x, s.y)
-        ctx.lineTo(t.x, t.y)
-        ctx.strokeStyle = isHighlighted
-          ? accentColor
-          : isLight
-            ? 'rgba(0,0,0,0.14)'
-            : 'rgba(255,255,255,0.13)'
-        ctx.lineWidth = (isHighlighted ? 1.8 : 1) / Math.max(0.5, k)
+        ctx.moveTo(s.x!, s.y!)
+        ctx.lineTo(t.x!, t.y!)
+        ctx.strokeStyle = lit ? accentColor : nodeColor
+        // A link is only as visible as the fainter of the notes it joins
+        const linkFade = nodeFade(Math.min(s.radius, t.radius) * k)
+        ctx.globalAlpha = lit ? 0.9 : (hovered ? 0.1 : 0.28) * (0.4 + 0.6 * linkFade)
+        ctx.lineWidth = (lit ? 1.6 : 1) / Math.max(0.5, k)
         ctx.stroke()
       }
 
-      // Draw nodes
-      for (const n of simNodes) {
-        if (n.x === undefined || n.y === undefined) continue
-        const radius = 4.5 + Math.min(n.degree, 12) * 0.65
-        const isMatch = !needle || n.label.toLowerCase().includes(needle)
-        const isNeighbor = !hovered || neighborIds.has(n.id.toLowerCase())
-        const dimmed = (!isMatch && Boolean(needle)) || !isNeighbor
-
-        let fill = accentColor
-        if (!n.resolved) {
-          fill = isLight ? '#9ba1ad' : '#555b68'
-        } else if (colorBy === 'folder') {
-          fill = hashColor(n.folder)
-        } else if (colorBy === 'tag' && n.tags.length > 0) {
-          fill = hashColor(n.tags[0])
-        }
-
-        ctx.globalAlpha = dimmed ? 0.2 : 1
+      const names = nameFade(k)
+      for (const n of nodesRef.current) {
+        const isHovered = n.id === hovered
+        const isMatch = needle !== '' && n.label.toLowerCase().includes(needle)
+        const dimmed = (needle !== '' && !isMatch) || (hovered !== null && !related.has(n.id))
+        // What you point at or search for is always fully visible
+        const focused = isMatch || (hovered !== null && related.has(n.id))
+        const opacity =
+          (dimmed ? 0.18 : n.resolved ? 1 : 0.5) * (focused && !dimmed ? 1 : nodeFade(n.radius * k))
+        ctx.globalAlpha = opacity
         ctx.beginPath()
-        ctx.arc(n.x, n.y, radius, 0, Math.PI * 2)
-        ctx.fillStyle = fill
+        ctx.arc(n.x!, n.y!, n.radius, 0, Math.PI * 2)
+        // One colour for every note; the accent only marks what you point at or search for
+        ctx.fillStyle = isHovered || isMatch ? accentColor : nodeColor
         ctx.fill()
 
-        if (hovered === n.id.toLowerCase() || (needle && isMatch)) {
-          ctx.lineWidth = 2 / k
-          ctx.strokeStyle = isLight ? '#1a1c21' : '#ffffff'
-          ctx.stroke()
-        }
-
-        // Labels when zoomed in enough or highlighted
-        if (k > 0.68 || hovered === n.id.toLowerCase() || (needle && isMatch)) {
-          ctx.font = `${Math.max(10, 11 / Math.sqrt(k))}px Inter, Segoe UI, sans-serif`
-          ctx.fillStyle = isLight ? '#1a1c21' : '#eceef2'
+        // Names show only when zoomed in close, hovering included. Search matches are always named.
+        const nameOpacity = isMatch ? 1 : names
+        if (nameOpacity > 0) {
+          ctx.globalAlpha = opacity * nameOpacity
+          const size = Math.max(11 / k, Math.min(12, 12 / Math.sqrt(k)))
+          ctx.font = `${size}px Inter, Segoe UI, sans-serif`
+          ctx.fillStyle = textColor
           ctx.textAlign = 'center'
-          ctx.fillText(n.label, n.x, n.y + radius + 12 / Math.sqrt(k))
+          ctx.fillText(n.label, n.x!, n.y! + n.radius + size * 1.15)
         }
-        ctx.globalAlpha = 1
       }
-
-      ctx.restore()
-      rafId = requestAnimationFrame(draw)
+      ctx.globalAlpha = 1
     }
 
-    rafId = requestAnimationFrame(draw)
+    let frame = 0
+    const requestDraw = (): void => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        draw()
+      })
+    }
+    requestDrawRef.current = requestDraw
+    requestDraw()
+
+    const resize = new ResizeObserver(requestDraw)
+    resize.observe(canvas)
+
+    // Attached by hand because React's wheel listeners cannot call preventDefault
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault()
+      userMovedViewRef.current = true
+      const rect = canvas.getBoundingClientRect()
+      const { x, y, k } = transformRef.current
+      const nextK = Math.max(0.08, Math.min(5, k * Math.exp(-e.deltaY * 0.0012)))
+      // Zoom towards the pointer
+      const px = e.clientX - rect.left - rect.width / 2
+      const py = e.clientY - rect.top - rect.height / 2
+      transformRef.current = {
+        k: nextK,
+        x: px - ((px - x) * nextK) / k,
+        y: py - ((py - y) * nextK) / k
+      }
+      requestDraw()
+    }
+    canvas.addEventListener('wheel', onWheel, { passive: false })
     return () => {
-      cancelAnimationFrame(rafId)
-      sim.stop()
+      cancelAnimationFrame(frame)
+      resize.disconnect()
+      canvas.removeEventListener('wheel', onWheel)
     }
-  }, [
-    filteredGraph,
-    repelForce,
-    linkDistance,
-    centerStrength,
-    accentColor,
-    theme,
-    searchQuery,
-    hoveredNodeId,
-    colorBy
-  ])
+  }, [accentColor, theme, searchQuery])
+
+  const setHovered = (id: string | null): void => {
+    if (hoveredRef.current === id) return
+    hoveredRef.current = id
+    if (canvasRef.current) canvasRef.current.style.cursor = id ? 'pointer' : ''
+    requestDrawRef.current()
+  }
+
+  function fitView(): void {
+    const canvas = canvasRef.current
+    const nodes = nodesRef.current
+    if (!canvas || nodes.length === 0) return
+    const rect = canvas.getBoundingClientRect()
+    const xs = nodes.map((n) => n.x ?? 0)
+    const ys = nodes.map((n) => n.y ?? 0)
+    const [minX, maxX] = [Math.min(...xs) - 40, Math.max(...xs) + 40]
+    const [minY, maxY] = [Math.min(...ys) - 40, Math.max(...ys) + 40]
+    const k = Math.max(0.08, Math.min(1.4, rect.width / (maxX - minX), rect.height / (maxY - minY)))
+    transformRef.current = { k, x: (-(minX + maxX) / 2) * k, y: (-(minY + maxY) / 2) * k }
+    requestDrawRef.current()
+  }
 
   const screenToWorld = (clientX: number, clientY: number): { x: number; y: number } => {
     const canvas = canvasRef.current
@@ -330,18 +393,29 @@ export function GraphView(): JSX.Element {
   }
 
   const findNodeAt = (wx: number, wy: number): SimNode | undefined => {
-    const hitRadius = 10 / transformRef.current.k
+    const hitRadius = 4 / transformRef.current.k
     return nodesRef.current.find((n) => {
       if (n.x === undefined || n.y === undefined) return false
-      const r = 4.5 + Math.min(n.degree, 12) * 0.65 + hitRadius
+      const r = n.radius + hitRadius
       const dx = n.x - wx
       const dy = n.y - wy
       return dx * dx + dy * dy <= r * r
     })
   }
 
+  const endDrag = (): void => {
+    const { node } = dragStateRef.current
+    if (node) {
+      node.fx = null
+      node.fy = null
+      simRef.current?.alphaTarget(0)
+    }
+    dragStateRef.current = { type: null, startX: 0, startY: 0, moved: false }
+  }
+
   const resetView = (): void => {
-    transformRef.current = { x: 0, y: 0, k: 1 }
+    userMovedViewRef.current = false
+    fitView()
   }
 
   return (
@@ -350,12 +424,6 @@ export function GraphView(): JSX.Element {
       <canvas
         ref={canvasRef}
         className="w-full h-full block cursor-grab active:cursor-grabbing"
-        onWheel={(e) => {
-          e.preventDefault()
-          const factor = e.deltaY < 0 ? 1.1 : 0.9
-          const nextK = Math.max(0.2, Math.min(4, transformRef.current.k * factor))
-          transformRef.current = { ...transformRef.current, k: nextK }
-        }}
         onMouseDown={(e) => {
           const w = screenToWorld(e.clientX, e.clientY)
           const hit = findNodeAt(w.x, w.y)
@@ -369,7 +437,6 @@ export function GraphView(): JSX.Element {
             }
             hit.fx = hit.x
             hit.fy = hit.y
-            simRef.current?.alphaTarget(0.25).restart()
           } else {
             dragStateRef.current = {
               type: 'pan',
@@ -383,8 +450,11 @@ export function GraphView(): JSX.Element {
           const drag = dragStateRef.current
           if (drag.type === 'node' && drag.node) {
             if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 3) {
+              if (!drag.moved) simRef.current?.alphaTarget(0.12).restart()
               drag.moved = true
             }
+            if (!drag.moved) return
+            userMovedViewRef.current = true
             const w = screenToWorld(e.clientX, e.clientY)
             drag.node.fx = w.x
             drag.node.fy = w.y
@@ -399,23 +469,23 @@ export function GraphView(): JSX.Element {
               x: transformRef.current.x + dx,
               y: transformRef.current.y + dy
             }
+            userMovedViewRef.current = true
+            requestDrawRef.current()
           } else {
             const w = screenToWorld(e.clientX, e.clientY)
             const hit = findNodeAt(w.x, w.y)
-            setHoveredNodeId(hit?.id ?? null)
+            setHovered(hit?.id ?? null)
           }
         }}
         onMouseUp={() => {
-          const drag = dragStateRef.current
-          if (drag.type === 'node' && drag.node) {
-            drag.node.fx = null
-            drag.node.fy = null
-            simRef.current?.alphaTarget(0)
-            if (!drag.moved) {
-              setSelectedNode(drag.node)
-            }
+          if (!dragStateRef.current.moved && dragStateRef.current.node) {
+            setSelectedNode(dragStateRef.current.node)
           }
-          dragStateRef.current = { type: null, startX: 0, startY: 0, moved: false }
+          endDrag()
+        }}
+        onMouseLeave={() => {
+          endDrag()
+          setHovered(null)
         }}
         onDoubleClick={(e) => {
           const w = screenToWorld(e.clientX, e.clientY)
@@ -463,7 +533,7 @@ export function GraphView(): JSX.Element {
         <button
           type="button"
           onClick={resetView}
-          title="Center Graph"
+          title="Fit Graph to View"
           className="p-1.5 rounded-md bg-bg-elevated/90 backdrop-blur border border-border-default text-fg-secondary hover:text-fg-primary"
         >
           <Maximize2 className="w-3.5 h-3.5" />
@@ -592,6 +662,7 @@ export function GraphView(): JSX.Element {
               className="w-full px-2 py-1 rounded bg-bg-input border border-border-default text-xs text-fg-primary"
             >
               <option value="">All Tags</option>
+              <option value={NO_TAGS}>No Tags</option>
               {graphData.tags.map((t) => (
                 <option key={t} value={t}>
                   #{t}
@@ -623,30 +694,6 @@ export function GraphView(): JSX.Element {
             </label>
           </div>
 
-          {/* Node Colors */}
-          <div className="space-y-1.5 border-t border-border-subtle pt-3">
-            <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-fg-subtle">
-              <Compass className="w-3 h-3" />
-              <span>Color Nodes By</span>
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(['folder', 'tag', 'uniform'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setColorBy(mode)}
-                  className={`py-1 rounded text-2xs capitalize border transition-colors ${
-                    colorBy === mode
-                      ? 'bg-accent-soft border-accent/40 text-accent font-medium'
-                      : 'border-border-subtle text-fg-muted hover:text-fg-primary'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Physics */}
           <div className="space-y-2 border-t border-border-subtle pt-3">
             <div className="flex items-center justify-between text-2xs font-semibold uppercase tracking-wider text-fg-subtle">
@@ -654,9 +701,9 @@ export function GraphView(): JSX.Element {
               <button
                 type="button"
                 onClick={() => {
-                  setRepelForce(220)
-                  setLinkDistance(95)
-                  setCenterStrength(0.08)
+                  setRepelForce(DEFAULT_PHYSICS.repel)
+                  setLinkDistance(DEFAULT_PHYSICS.distance)
+                  setCenterStrength(DEFAULT_PHYSICS.gravity)
                 }}
                 title="Reset Physics"
                 className="text-fg-muted hover:text-fg-primary"
@@ -686,7 +733,7 @@ export function GraphView(): JSX.Element {
               </div>
               <input
                 type="range"
-                min={40}
+                min={10}
                 max={240}
                 step={5}
                 value={linkDistance}
@@ -712,7 +759,7 @@ export function GraphView(): JSX.Element {
           </div>
 
           <p className="text-[10px] text-fg-subtle leading-relaxed">
-            Double-click any node to open it. Drag nodes to rearrange; scroll to zoom.
+            Node size follows file size. Double-click a node to open it. Drag nodes to rearrange; scroll to zoom.
           </p>
         </aside>
       )}

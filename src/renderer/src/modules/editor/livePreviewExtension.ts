@@ -1,24 +1,20 @@
-import { RangeSetBuilder } from '@codemirror/state'
 import {
-  Decoration,
-  type DecorationSet,
-  EditorView,
-  ViewPlugin,
-  type ViewUpdate,
-  WidgetType
-} from '@codemirror/view'
-import { parseEmbedSpec, renderLatexToHtml } from './embedUtils'
+  EditorState,
+  StateField,
+  type Extension,
+  type Range,
+  type Text,
+  type Transaction
+} from '@codemirror/state'
+import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
+import { useAppStore } from '@/store/useAppStore'
+import { parseEmbedSpec, parseImageSpec, resizeEmbedInSource, splitFrontmatter } from './embedUtils'
+import { applyEmbedSize, hydrateMarkdown } from './hydrateMarkdown'
+import { renderInlineMarkdown, renderMarkdown } from './renderMarkdown'
 
-const headingDecos = [
-  Decoration.line({ class: 'cm-md-h1' }),
-  Decoration.line({ class: 'cm-md-h2' }),
-  Decoration.line({ class: 'cm-md-h3' }),
-  Decoration.line({ class: 'cm-md-h4' }),
-  Decoration.line({ class: 'cm-md-h5' }),
-  Decoration.line({ class: 'cm-md-h6' })
-]
-
+const headingDecos = [1, 2, 3, 4, 5, 6].map((n) => Decoration.line({ class: `cm-md-h${n}` }))
 const hiddenMark = Decoration.replace({})
+const hiddenBlock = Decoration.replace({ block: true })
 const boldDeco = Decoration.mark({ class: 'cm-md-bold' })
 const italicDeco = Decoration.mark({ class: 'cm-md-italic' })
 const strikeDeco = Decoration.mark({ class: 'cm-md-strike' })
@@ -27,7 +23,7 @@ const wikiLinkDeco = Decoration.mark({ class: 'cm-md-wikilink' })
 const tagDeco = Decoration.mark({ class: 'cm-md-tag' })
 const quoteLineDeco = Decoration.line({ class: 'cm-md-quote' })
 const hrLineDeco = Decoration.line({ class: 'cm-md-hr' })
-const hiddenFmLineDeco = Decoration.line({ class: 'cm-md-fm-hidden' })
+const codeLineDeco = Decoration.line({ class: 'cm-md-codeblock' })
 
 export interface LivePreviewCallbacks {
   notePath: string
@@ -35,100 +31,92 @@ export interface LivePreviewCallbacks {
   onOpenImageLightbox: (src: string, alt: string) => void
 }
 
-class EmbedPreviewWidget extends WidgetType {
+const withoutSizes = (source: string): string => source.replace(/\|\d{1,5}(?:x\d{1,5})?(?=\])/gi, '')
+
+/** Shows a piece of note source exactly as reading mode would. */
+class RenderedWidget extends WidgetType {
   constructor(
-    readonly rawInner: string,
-    readonly notePath: string,
-    readonly linkTarget: string | null,
-    readonly onOpenWikiLink: (target: string) => void,
-    readonly onOpenImageLightbox: (src: string, alt: string) => void
+    readonly source: string,
+    readonly block: boolean,
+    readonly callbacks: LivePreviewCallbacks
   ) {
     super()
   }
 
-  eq(other: EmbedPreviewWidget): boolean {
+  eq(other: RenderedWidget): boolean {
     return (
-      other.rawInner === this.rawInner &&
-      other.notePath === this.notePath &&
-      other.linkTarget === this.linkTarget
+      other.source === this.source &&
+      other.block === this.block &&
+      other.callbacks.notePath === this.callbacks.notePath
     )
   }
 
-  toDOM(): HTMLElement {
-    const spec = parseEmbedSpec(this.rawInner)
-    const wrapper = document.createElement('div')
-    wrapper.className = 'cm-embed-widget my-2'
+  toDOM(view: EditorView): HTMLElement {
+    const dom = document.createElement(this.block ? 'div' : 'span')
+    dom.className = `cm-rendered reves-markdown-reading ${this.block ? 'cm-rendered-block' : ''}`
+    dom.dataset.source = this.source
+    const content = document.createElement(this.block ? 'div' : 'span')
+    content.innerHTML = this.block
+      ? renderMarkdown(this.source)
+      : renderInlineMarkdown(this.source)
+    dom.appendChild(content)
 
-    const resolveAndMount = async (): Promise<void> => {
-      try {
-        const res = await window.reves.index.resolveLink(spec.target, this.notePath)
-        const resolvedPath = res.ok ? res.data : null
-        if (!resolvedPath) {
-          wrapper.innerHTML = `<span class="text-2xs text-fg-subtle italic">[Missing embed: ${spec.target}]</span>`
-          return
-        }
-        const url = `reves-file://local?path=${encodeURIComponent(resolvedPath)}`
-
-        if (spec.kind === 'image') {
-          const img = document.createElement('img')
-          img.src = url
-          img.alt = spec.label ?? spec.target
-          img.className = 'rounded-md border border-border-subtle cursor-pointer'
-          if (spec.width) {
-            img.style.width = `${spec.width}px`
-            img.style.maxWidth = '100%'
-          } else {
-            img.style.maxWidth = '100%'
-          }
-          if (spec.height) img.style.height = `${spec.height}px`
-          img.addEventListener('click', (e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            if (this.linkTarget) {
-              this.onOpenWikiLink(this.linkTarget)
-            } else {
-              this.onOpenImageLightbox(url, img.alt)
-            }
-          })
-          wrapper.appendChild(img)
-        } else if (spec.kind === 'audio') {
-          const audio = document.createElement('audio')
-          audio.controls = true
-          audio.src = url
-          audio.className = 'w-full max-w-lg'
-          if (spec.width) audio.style.width = `${spec.width}px`
-          wrapper.appendChild(audio)
-        } else if (spec.kind === 'video') {
-          const video = document.createElement('video')
-          video.controls = true
-          video.src = url
-          video.className = 'rounded-md border border-border-subtle max-w-full'
-          if (spec.width) video.style.width = `${spec.width}px`
-          if (spec.height) video.style.height = `${spec.height}px`
-          wrapper.appendChild(video)
-        } else if (spec.kind === 'pdf') {
-          const frame = document.createElement('iframe')
-          frame.src = url
-          frame.className = 'rounded-md border border-border-default bg-bg-elevated'
-          frame.style.width = spec.width ? `${spec.width}px` : '100%'
-          frame.style.maxWidth = '100%'
-          frame.style.height = spec.height ? `${spec.height}px` : '480px'
-          wrapper.appendChild(frame)
-        } else {
-          const btn = document.createElement('button')
-          btn.type = 'button'
-          btn.textContent = spec.label ?? spec.target
-          btn.className = 'text-xs text-accent underline'
-          btn.addEventListener('click', () => this.onOpenWikiLink(spec.target))
-          wrapper.appendChild(btn)
-        }
-      } catch {
-        wrapper.textContent = `[Embed: ${spec.target}]`
-      }
+    // Reads the source from the DOM: updateDOM() may have changed it since creation
+    const locate = (): { from: number; source: string } | null => {
+      const source = dom.dataset.source ?? ''
+      const from = view.posAtDOM(dom)
+      return view.state.sliceDoc(from, from + source.length) === source ? { from, source } : null
     }
 
-    resolveAndMount()
-    return wrapper
+    hydrateMarkdown(content, {
+      notePath: this.callbacks.notePath,
+      onOpenImage: this.callbacks.onOpenImageLightbox,
+      onLayout: () => view.requestMeasure(),
+      onResize: (index, width, height) => {
+        const at = locate()
+        if (!at) return
+        view.dispatch({
+          changes: {
+            from: at.from,
+            to: at.from + at.source.length,
+            insert: resizeEmbedInSource(at.source, index, width, height)
+          }
+        })
+      }
+    })
+
+    const edit = document.createElement('button')
+    edit.type = 'button'
+    edit.className = 'cm-rendered-edit'
+    edit.title = 'Edit source'
+    edit.textContent = '</>'
+    edit.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const at = locate()
+      if (!at) return
+      view.dispatch({ selection: { anchor: at.from } })
+      view.focus()
+    })
+    dom.appendChild(edit)
+    return dom
+  }
+
+  /** Resizing only changes numbers in the source, so keep the loaded media and restyle it. */
+  updateDOM(dom: HTMLElement): boolean {
+    const old = dom.dataset.source ?? ''
+    if (dom.classList.contains('cm-rendered-block') !== this.block) return false
+    if (withoutSizes(old) !== withoutSizes(this.source)) return false
+    const hosts = Array.from(dom.querySelectorAll<HTMLElement>('.reves-embed'))
+    const embeds = Array.from(
+      this.source.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/g)
+    )
+    if (hosts.length !== embeds.length) return false
+    embeds.forEach((m, i) => {
+      applyEmbedSize(hosts[i], m[1] ? parseEmbedSpec(m[1]) : parseImageSpec(m[2], m[3]))
+    })
+    dom.dataset.source = this.source
+    return true
   }
 
   ignoreEvent(): boolean {
@@ -136,319 +124,240 @@ class EmbedPreviewWidget extends WidgetType {
   }
 }
 
-class MathWidget extends WidgetType {
-  constructor(
-    readonly tex: string,
-    readonly displayMode: boolean
-  ) {
-    super()
-  }
-
-  eq(other: MathWidget): boolean {
-    return other.tex === this.tex && other.displayMode === this.displayMode
-  }
-
-  toDOM(): HTMLElement {
-    const el = document.createElement(this.displayMode ? 'div' : 'span')
-    el.className = this.displayMode ? 'cm-math-block my-2 overflow-x-auto' : 'cm-math-inline'
-    el.innerHTML = renderLatexToHtml(this.tex, this.displayMode)
-    return el
-  }
-
-  ignoreEvent(): boolean {
-    return false
-  }
+interface LiveState {
+  decorations: DecorationSet
+  /** First editable offset; everything before it is the hidden properties block. */
+  bodyStart: number
+  activeFrom: number
+  activeTo: number
 }
 
-interface DecoItem {
-  from: number
-  to: number
-  deco: Decoration
-  isReplace: boolean
-}
+const BLOCK_HTML_RE =
+  /^\s{0,3}<(center|div|table|details|figure|section|p|ul|ol|dl|h[1-6]|blockquote|iframe|video|audio|img)\b/i
+const INLINE_HTML_RE =
+  /<(u|mark|sub|sup|kbd|b|i|em|strong|s|del|small|span|a|font|center)\b[^>\n]*>.*?<\/\1>/gi
 
-function findFrontmatterEndLine(view: EditorView): number {
-  const doc = view.state.doc
-  if (doc.lines < 2) return 0
-  if (doc.line(1).text.trim() !== '---') return 0
-  for (let i = 2; i <= Math.min(doc.lines, 120); i++) {
-    if (doc.line(i).text.trim() === '---') {
-      return i
+function findBodyStart(doc: Text): number {
+  if (doc.lines < 3 || doc.line(1).text.trimEnd() !== '---') return 0
+  for (let i = 2; i < doc.lines; i++) {
+    if (doc.line(i).text.trimEnd() === '---') {
+      return splitFrontmatter(doc.sliceString(0, doc.line(i).to + 1)).bodyStart
     }
   }
   return 0
 }
 
-function buildLiveDecorations(
-  view: EditorView,
-  callbacks: LivePreviewCallbacks
-): DecorationSet {
-  try {
-    const items: DecoItem[] = []
-    const selection = view.state.selection.main
-    const activeLines = new Set<number>()
-    const startSelLine = view.state.doc.lineAt(selection.from).number
-    const endSelLine = view.state.doc.lineAt(selection.to).number
-    for (let l = startSelLine; l <= endSelLine; l++) activeLines.add(l)
+function buildLiveState(state: EditorState, callbacks: LivePreviewCallbacks): LiveState {
+  const { doc } = state
+  const sel = state.selection.main
+  const activeFrom = doc.lineAt(sel.from).number
+  const activeTo = doc.lineAt(sel.to).number
+  const out: Range<Decoration>[] = []
+  const isActive = (first: number, last = first): boolean => first <= activeTo && last >= activeFrom
 
-    const fmEndLine = findFrontmatterEndLine(view)
-    let inFence = false
+  const bodyStart = findBodyStart(doc)
+  if (bodyStart > 0) out.push(hiddenBlock.range(0, bodyStart - 1))
 
-    for (const { from, to } of view.visibleRanges) {
-      let pos = from
-      while (pos <= to) {
-        const line = view.state.doc.lineAt(pos)
-        const text = line.text
-        const isLineActive = activeLines.has(line.number)
+  let lineNo = bodyStart > 0 ? doc.lineAt(bodyStart).number : 1
+  let fence = ''
+  while (lineNo <= doc.lines) {
+    const line = doc.line(lineNo)
+    const text = line.text
 
-        // Hide YAML frontmatter lines in Live Preview (editable in Source mode)
-        if (fmEndLine > 0 && line.number <= fmEndLine) {
-          items.push({
-            from: line.from,
-            to: line.from,
-            deco: hiddenFmLineDeco,
-            isReplace: false
-          })
-          pos = line.to + 1
-          continue
+    const mark = text.match(/^\s*(```+|~~~+)/)?.[1]
+    if (mark || fence) {
+      out.push(codeLineDeco.range(line.from))
+      if (mark && !fence) fence = mark
+      else if (mark?.startsWith(fence)) fence = ''
+      lineNo++
+      continue
+    }
+
+    // Blocks spanning several lines: $$math$$ and HTML
+    let last = 0
+    if (/^\s*\$\$/.test(text)) {
+      if (/^\s*\$\$.+\$\$\s*$/.test(text)) last = lineNo
+      else {
+        for (let i = lineNo + 1; i <= doc.lines && !last; i++) {
+          if (doc.line(i).text.trimEnd().endsWith('$$')) last = i
         }
-
-        if (/^\s*```/.test(text)) {
-          inFence = !inFence
-          pos = line.to + 1
-          continue
+      }
+    } else {
+      const tag = text.match(BLOCK_HTML_RE)?.[1].toLowerCase()
+      if (tag) {
+        const close = new RegExp(`</${tag}>`, 'i')
+        for (let i = lineNo; i <= doc.lines && !last; i++) {
+          const t = doc.line(i).text
+          if (close.test(t)) last = i
+          else if (tag !== 'center' && !t.trim()) last = i - 1
         }
-
-        if (!inFence) {
-          // Track replaced ranges on this line so we NEVER emit overlapping replace decorations
-          const replacedRanges: Array<[number, number]> = []
-          const canReplace = (s: number, e: number): boolean => {
-            if (s < line.from || e > line.to || s >= e) return false
-            return !replacedRanges.some(([rs, re]) => s < re && e > rs)
-          }
-          const addReplace = (s: number, e: number, deco: Decoration): void => {
-            if (!canReplace(s, e)) return
-            replacedRanges.push([s, e])
-            items.push({ from: s, to: e, deco, isReplace: true })
-          }
-
-          // Linked embed: [ ![[img.gif|700]] ](Note.md)
-          const linkedEmbedRe = /\[\s*!\[\[([^\]\n]+)\]\]\s*\]\(([^)\n]+)\)/g
-          let m: RegExpExecArray | null
-          while ((m = linkedEmbedRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (!isLineActive) {
-              addReplace(
-                s,
-                e,
-                Decoration.replace({
-                  widget: new EmbedPreviewWidget(
-                    m[1],
-                    callbacks.notePath,
-                    m[2].trim(),
-                    callbacks.onOpenWikiLink,
-                    callbacks.onOpenImageLightbox
-                  )
-                })
-              )
-            } else {
-              items.push({ from: s, to: e, deco: wikiLinkDeco, isReplace: false })
-            }
-          }
-
-          // Standalone embed: ![[file.png|700]] or ![[audio.mp3]] or ![[doc.pdf]]
-          const embedRe = /!\[\[([^\]\n]+)\]\]/g
-          while ((m = embedRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            if (!isLineActive) {
-              addReplace(
-                s,
-                e,
-                Decoration.replace({
-                  widget: new EmbedPreviewWidget(
-                    m[1],
-                    callbacks.notePath,
-                    null,
-                    callbacks.onOpenWikiLink,
-                    callbacks.onOpenImageLightbox
-                  )
-                })
-              )
-            } else {
-              items.push({ from: s, to: e, deco: wikiLinkDeco, isReplace: false })
-            }
-          }
-
-          // Headings
-          const hMatch = text.match(/^(#{1,6})\s+/)
-          if (hMatch) {
-            const level = Math.min(hMatch[1].length, 6) - 1
-            items.push({ from: line.from, to: line.from, deco: headingDecos[level], isReplace: false })
-            if (!isLineActive) {
-              addReplace(line.from, line.from + hMatch[0].length, hiddenMark)
-            }
-          }
-
-          // Blockquote
-          if (/^\s*>\s?/.test(text)) {
-            items.push({ from: line.from, to: line.from, deco: quoteLineDeco, isReplace: false })
-          }
-
-          // Horizontal rule
-          if (/^\s*(?:---|\*\*\*|___)\s*$/.test(text)) {
-            items.push({ from: line.from, to: line.from, deco: hrLineDeco, isReplace: false })
-          }
-
-          // Inline LaTeX math: $...$
-          const inlineMathRe = /(?<!\$)\$([^$\n]+)\$(?!\$)/g
-          while ((m = inlineMathRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (!isLineActive && canReplace(s, e)) {
-              addReplace(
-                s,
-                e,
-                Decoration.replace({ widget: new MathWidget(m[1], false) })
-              )
-            }
-          }
-
-          // Inline code
-          const codeRe = /`([^`\n]+)`/g
-          while ((m = codeRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: codeDeco, isReplace: false })
-            if (!isLineActive) {
-              addReplace(s, s + 1, hiddenMark)
-              addReplace(e - 1, e, hiddenMark)
-            }
-          }
-
-          // Bold **...**
-          const boldRe = /\*\*([^*\n]+)\*\*/g
-          while ((m = boldRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: boldDeco, isReplace: false })
-            if (!isLineActive) {
-              addReplace(s, s + 2, hiddenMark)
-              addReplace(e - 2, e, hiddenMark)
-            }
-          }
-
-          // Italic *...*
-          const italicRe = /(?<!\*)\*([^*\n]+)\*(?!\*)/g
-          while ((m = italicRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: italicDeco, isReplace: false })
-            if (!isLineActive) {
-              addReplace(s, s + 1, hiddenMark)
-              addReplace(e - 1, e, hiddenMark)
-            }
-          }
-
-          // Strikethrough ~~...~~
-          const strikeRe = /~~([^~\n]+)~~/g
-          while ((m = strikeRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: strikeDeco, isReplace: false })
-            if (!isLineActive) {
-              addReplace(s, s + 2, hiddenMark)
-              addReplace(e - 2, e, hiddenMark)
-            }
-          }
-
-          // Wiki-links [[...]] (not already replaced by embeds)
-          const wikiRe = /(?<!!)\[\[([^\]\n]+)\]\]/g
-          while ((m = wikiRe.exec(text)) !== null) {
-            const s = line.from + m.index
-            const e = s + m[0].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: wikiLinkDeco, isReplace: false })
-          }
-
-          // Tags #tag
-          const tagRe = /(?:^|[\s(])(#([a-zA-Z0-9_/-]+))/g
-          while ((m = tagRe.exec(text)) !== null) {
-            const offset = m[0].indexOf('#')
-            const s = line.from + m.index + offset
-            const e = s + m[1].length
-            if (replacedRanges.some(([rs, re]) => s < re && e > rs)) continue
-            items.push({ from: s, to: e, deco: tagDeco, isReplace: false })
-          }
-        }
-
-        pos = line.to + 1
+        // Never closed: treat only this line as HTML rather than swallowing the note
+        if (!last) last = lineNo
       }
     }
+    if (last) {
+      if (!isActive(lineNo, last)) {
+        const to = doc.line(last).to
+        const widget = new RenderedWidget(doc.sliceString(line.from, to), true, callbacks)
+        out.push(Decoration.replace({ widget, block: true }).range(line.from, to))
+      }
+      lineNo = last + 1
+      continue
+    }
 
-    // Strict sorting for CodeMirror RangeSetBuilder (from, startSide, to)
-    items.sort((a, b) => {
-      if (a.from !== b.from) return a.from - b.from
-      const sa = a.deco.startSide ?? 0
-      const sb = b.deco.startSide ?? 0
-      if (sa !== sb) return sa - sb
-      return a.to - b.to
+    decorateLine(line.from, text, isActive(lineNo), callbacks, out)
+    lineNo++
+  }
+
+  return { decorations: Decoration.set(out, true), bodyStart, activeFrom, activeTo }
+}
+
+function decorateLine(
+  offset: number,
+  text: string,
+  active: boolean,
+  callbacks: LivePreviewCallbacks,
+  out: Range<Decoration>[]
+): void {
+  if (!text) return
+  // Ranges already claimed on this line. Replacements must never overlap.
+  const taken: [number, number][] = []
+  const isFree = (s: number, e: number): boolean => !taken.some(([a, b]) => s < b && e > a)
+  const each = (re: RegExp, fn: (m: RegExpMatchArray, s: number, e: number) => void): void => {
+    for (const m of text.matchAll(re)) {
+      const e = m.index! + m[0].length
+      if (isFree(m.index!, e)) fn(m, m.index!, e)
+    }
+  }
+  const replace = (s: number, e: number, deco: Decoration): void => {
+    if (s >= e || !isFree(s, e)) return
+    taken.push([s, e])
+    out.push(deco.range(offset + s, offset + e))
+  }
+  const markRange = (s: number, e: number, deco: Decoration): void => {
+    out.push(deco.range(offset + s, offset + e))
+  }
+  const styled = (re: RegExp, deco: Decoration, size: number): void =>
+    each(re, (_m, s, e) => {
+      markRange(s, e, deco)
+      if (!active) {
+        replace(s, s + size, hiddenMark)
+        replace(e - size, e, hiddenMark)
+      }
+    })
+  const rendered = (re: RegExp, activeDeco?: Decoration): void =>
+    each(re, (m, s, e) => {
+      if (active) {
+        if (activeDeco) markRange(s, e, activeDeco)
+        taken.push([s, e])
+      } else {
+        replace(s, e, Decoration.replace({ widget: new RenderedWidget(m[0], false, callbacks) }))
+      }
     })
 
-    const builder = new RangeSetBuilder<Decoration>()
-    let lastReplaceTo = -1
-    for (const item of items) {
-      if (item.from > item.to) continue
-      if (item.isReplace && item.from < lastReplaceTo) continue
-      builder.add(item.from, item.to, item.deco)
-      if (item.isReplace) lastReplaceTo = item.to
+  const heading = text.match(/^(#{1,6})\s+/)
+  if (heading) {
+    out.push(headingDecos[heading[1].length - 1].range(offset))
+    if (!active) replace(0, heading[0].length, hiddenMark)
+  }
+  if (/^\s*>/.test(text)) out.push(quoteLineDeco.range(offset))
+  if (/^\s*(?:---|\*\*\*|___)\s*$/.test(text)) {
+    out.push(hrLineDeco.range(offset))
+    return
+  }
+
+  each(/`([^`\n]+)`/g, (_m, s, e) => {
+    markRange(s, e, codeDeco)
+    if (!active) {
+      out.push(hiddenMark.range(offset + s, offset + s + 1))
+      out.push(hiddenMark.range(offset + e - 1, offset + e))
     }
-    return builder.finish()
-  } catch {
-    return Decoration.none
+    taken.push([s, e])
+  })
+  // Linked embed first: [ ![[img.gif|700]] ](Note.md)
+  rendered(/\[\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*\]\([^)\n]+\)/g, wikiLinkDeco)
+  rendered(INLINE_HTML_RE)
+  rendered(/!\[\[[^\]\n]+\]\]/g, wikiLinkDeco)
+  rendered(/!\[[^\]\n]*\]\([^)\n]+\)/g, wikiLinkDeco)
+  rendered(/(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+?(?<!\s)\$(?![\d$])/g)
+
+  each(/\[\[([^\]\n]+)\]\]/g, (m, s, e) => {
+    markRange(s, e, wikiLinkDeco)
+    if (active) {
+      taken.push([s, e])
+      return
+    }
+    const pipe = m[1].indexOf('|')
+    out.push(hiddenMark.range(offset + s, offset + s + 2 + (pipe >= 0 ? pipe + 1 : 0)))
+    out.push(hiddenMark.range(offset + e - 2, offset + e))
+    taken.push([s, e])
+  })
+  styled(/\*\*(?!\s)([^*\n]+)\*\*/g, boldDeco, 2)
+  styled(/(?<!\*)\*(?![\s*])([^*\n]+)\*(?!\*)/g, italicDeco, 1)
+  styled(/~~([^~\n]+)~~/g, strikeDeco, 2)
+  for (const m of text.matchAll(/(?<=^|[\s(])#(?=[^\s]*[\p{L}_])[\p{L}\p{N}_/-]+/gu)) {
+    const e = m.index! + m[0].length
+    if (isFree(m.index!, e)) markRange(m.index!, e, tagDeco)
   }
 }
 
-export function createLivePreviewExtension(callbacks: LivePreviewCallbacks) {
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet
-      constructor(view: EditorView) {
-        this.decorations = buildLiveDecorations(view, callbacks)
+export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Extension {
+  const field = StateField.define<LiveState>({
+    create: (state) => buildLiveState(state, callbacks),
+    update: (value, tr) => {
+      if (!tr.docChanged) {
+        if (!tr.selection) return value
+        const { from, to } = tr.state.selection.main
+        const { doc } = tr.state
+        const sameLines =
+          doc.lineAt(from).number === value.activeFrom && doc.lineAt(to).number === value.activeTo
+        if (sameLines) return value
       }
-      update(update: ViewUpdate): void {
-        if (update.docChanged || update.selectionSet || update.viewportChanged) {
-          this.decorations = buildLiveDecorations(update.view, callbacks)
-        }
-      }
+      return buildLiveState(tr.state, callbacks)
     },
-    {
-      decorations: (v) => v.decorations,
-      eventHandlers: {
-        mousedown: (e, view) => {
-          if (!(e.ctrlKey || e.metaKey)) return false
-          const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
-          if (pos === null) return false
-          const line = view.state.doc.lineAt(pos)
-          const offset = pos - line.from
-          const wikiRe = /!?\[\[([^\]\n]+)\]\]/g
-          let m: RegExpExecArray | null
-          while ((m = wikiRe.exec(line.text)) !== null) {
-            if (offset >= m.index && offset <= m.index + m[0].length) {
-              e.preventDefault()
-              callbacks.onOpenWikiLink(m[1])
-              return true
-            }
-          }
-          return false
+    provide: (f) => EditorView.decorations.from(f, (v) => v.decorations)
+  })
+
+  return [
+    field,
+    // Hidden properties must be impossible to edit or delete by accident
+    EditorState.changeFilter.of((tr: Transaction) => {
+      const { bodyStart } = tr.startState.field(field)
+      return bodyStart > 0 ? [0, bodyStart] : true
+    }),
+    EditorState.transactionFilter.of((tr) => {
+      if (!tr.selection || tr.docChanged) return tr
+      const { bodyStart } = tr.startState.field(field)
+      const { anchor, head } = tr.selection.main
+      if (anchor >= bodyStart && head >= bodyStart) return tr
+      return [
+        tr,
+        { selection: { anchor: Math.max(anchor, bodyStart), head: Math.max(head, bodyStart) } }
+      ]
+    }),
+    EditorView.domEventHandlers({
+      mousedown: (e, view) => {
+        if (!(e.ctrlKey || e.metaKey)) return false
+        const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
+        if (pos === null) return false
+        const line = view.state.doc.lineAt(pos)
+        const offset = pos - line.from
+        for (const m of line.text.matchAll(/!?\[\[([^\]\n]+)\]\]|(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
+          if (offset < m.index! || offset > m.index! + m[0].length) continue
+          e.preventDefault()
+          const target = m[1] ?? m[2]
+          if (/^(https?|mailto):/i.test(target)) window.reves.app.openUrl(target)
+          else callbacks.onOpenWikiLink(m[1] ?? decodeURI(target))
+          return true
         }
+        const tag = (e.target as HTMLElement).closest('.cm-md-tag')?.textContent
+        if (tag) {
+          e.preventDefault()
+          useAppStore.getState().openTag(tag.replace(/^#/, ''))
+          return true
+        }
+        return false
       }
-    }
-  )
+    })
+  ]
 }

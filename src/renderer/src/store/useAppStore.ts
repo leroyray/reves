@@ -15,7 +15,8 @@ import {
   type Workspace,
   type WorkspaceMetadata
 } from '@shared/types'
-import { isSamePath, normalizePath, sortFileNodes } from '@shared/utils'
+import { isMarkdownPath, isSamePath, normalizePath, sortFileNodes } from '@shared/utils'
+import { flushAll, registerFlusher } from '@/utils/flushRegistry'
 import {
   addOrFocusTab,
   closeOtherTabsInPane,
@@ -88,6 +89,8 @@ interface AppState {
   confirmRequest: ConfirmRequest | null
   promptRequest: PromptRequest | null
   indexRevision: number
+  /** Tag clicked in a note, picked up by the Notes view. */
+  tagFilter: string | null
 
   // Lifecycle
   initialize: () => Promise<void>
@@ -123,6 +126,9 @@ interface AppState {
   setSelectedPath: (path: string | null) => void
   setSearchQuery: (query: string) => Promise<void>
   createFileInFolder: (parentDir: string, defaultName?: string) => Promise<void>
+  createNote: () => Promise<void>
+  /** True once for a note that was created moments ago. */
+  takeFreshNote: (filePath: string) => boolean
   createFolderInFolder: (parentDir: string, defaultName?: string) => Promise<void>
   renameEntry: (targetPath: string, currentName: string, isDirectory: boolean) => Promise<void>
   deleteEntry: (targetPath: string, name: string, isDirectory: boolean) => Promise<void>
@@ -135,6 +141,7 @@ interface AppState {
 
   // Tabs & Layout
   openModule: (moduleId: ModuleId, paneId?: string) => void
+  openTag: (tag: string) => void
   openFileTab: (filePath: string, title?: string, paneId?: string) => void
   openOrCreateNoteByLink: (rawTarget: string, fromFilePath?: string, paneId?: string) => Promise<void>
   closeTab: (paneId: string, tabId: string) => void
@@ -149,19 +156,41 @@ interface AppState {
 }
 
 let metadataSaveTimer: ReturnType<typeof setTimeout> | null = null
+let pendingMetadataSave: (() => Promise<unknown>) | null = null
+let freshNotePath: string | null = null
 let fsRefreshTimer: ReturnType<typeof setTimeout> | null = null
 const pendingRefreshDirs = new Set<string>()
 let unsubFsWatcher: (() => void) | null = null
 let unsubIndexWatcher: (() => void) | null = null
+let unsubFlush: (() => void) | null = null
 
 function scheduleSaveMetadata(workspace: Workspace | null, metadata: WorkspaceMetadata): void {
   if (!workspace) return
   if (metadataSaveTimer) clearTimeout(metadataSaveTimer)
-  metadataSaveTimer = setTimeout(() => {
-    window.reves.workspace.saveMetadata(workspace.path, metadata).catch(() => {
-      // Ignore transient save errors
-    })
-  }, 250)
+  pendingMetadataSave = () => window.reves.workspace.saveMetadata(workspace.path, metadata)
+  metadataSaveTimer = setTimeout(flushMetadata, 250)
+}
+
+async function flushMetadata(): Promise<void> {
+  const save = pendingMetadataSave
+  pendingMetadataSave = null
+  await save?.().catch(() => {
+    // Ignore transient save errors
+  })
+}
+registerFlusher(flushMetadata)
+
+function joinPath(base: string, relative: string): string {
+  const rel = relative.replace(/^[\\/]+|[\\/]+$/g, '')
+  const sep = base.includes('\\') ? '\\' : '/'
+  return rel ? `${base}${sep}${rel.replace(/[\\/]/g, sep)}` : base
+}
+
+/** Folder chosen in Settings for new notes, or the workspace root. */
+export function getDefaultNoteDir(): string {
+  const { activeWorkspace, config } = useAppStore.getState()
+  if (!activeWorkspace) return ''
+  return joinPath(activeWorkspace.path, config.settings.defaultNewNoteFolder)
 }
 
 function getParentDir(filePath: string): string {
@@ -223,6 +252,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   confirmRequest: null,
   promptRequest: null,
   indexRevision: 0,
+  tagFilter: null,
 
   initialize: async () => {
     try {
@@ -246,6 +276,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           await get().refreshDirectory(expanded)
         }
       }
+
+      unsubFlush?.()
+      unsubFlush = window.reves.app.onFlushRequest(flushAll)
 
       if (unsubFsWatcher) unsubFsWatcher()
       unsubFsWatcher = window.reves.fs.onChange((event) => {
@@ -534,6 +567,28 @@ export const useAppStore = create<AppState>((set, get) => ({
     scheduleSaveMetadata(ws, nextMetadata)
   },
 
+  takeFreshNote: (filePath) => {
+    if (!freshNotePath || !isSamePath(freshNotePath, filePath)) return false
+    // Cleared later: React may mount the editor twice in development
+    setTimeout(() => {
+      freshNotePath = null
+    }, 500)
+    return true
+  },
+
+  createNote: async () => {
+    const ws = get().activeWorkspace
+    if (!ws) return
+    const dir = getDefaultNoteDir()
+    const folder = get().config.settings.defaultNewNoteFolder
+    if (folder && !(await window.reves.fs.exists(dir)).data) {
+      get().notify(`The folder for new notes, "${folder}", no longer exists.`, 'error')
+      await get().createFileInFolder(ws.path)
+      return
+    }
+    await get().createFileInFolder(dir)
+  },
+
   setSelectedPath: (path) => set({ selectedPath: path }),
 
   setSearchQuery: async (query) => {
@@ -554,18 +609,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  createFileInFolder: async (parentDir, defaultName = 'Untitled.md') => {
+  createFileInFolder: async (parentDir, defaultName = 'Untitled') => {
     const ws = get().activeWorkspace
     if (!ws) return
     const name = await get().prompt({
-      title: 'New File',
+      title: 'New Note',
       message: `Create file inside "${isSamePath(parentDir, ws.path) ? ws.name : getBaseName(parentDir)}"`,
       initialValue: defaultName,
-      placeholder: 'example.md',
+      placeholder: 'Name (add an extension for other file types)',
       confirmLabel: 'Create'
     })
     if (!name || !name.trim()) return
-    const finalName = name.trim()
+    const typed = name.trim()
+    const finalName = /\.[a-z0-9]{1,8}$/i.test(typed) ? typed : `${typed}.md`
     const initialContent = finalName.toLowerCase().endsWith('.md')
       ? `# ${finalName.replace(/\.md$/i, '')}\n\n`
       : ''
@@ -585,6 +641,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     await get().refreshDirectory(parentDir)
     set({ selectedPath: res.data.path })
+    if (isMarkdownPath(finalName)) freshNotePath = res.data.path
     get().openFileTab(res.data.path, res.data.name)
     get().notify(`Created "${res.data.name}"`, 'success')
   },
@@ -621,12 +678,19 @@ export const useAppStore = create<AppState>((set, get) => ({
   renameEntry: async (targetPath, currentName, isDirectory) => {
     const ws = get().activeWorkspace
     if (!ws) return
-    const newName = await get().prompt({
-      title: isDirectory ? 'Rename Folder' : 'Rename File',
-      initialValue: currentName,
-      placeholder: currentName,
+    // The .md ending is hidden in the UI, so keep it out of the prompt and put it back after
+    const noteExt = isDirectory ? '' : (currentName.match(/\.(md|markdown)$/i)?.[0] ?? '')
+    const shownName = noteExt ? currentName.slice(0, -noteExt.length) : currentName
+    const answer = await get().prompt({
+      title: isDirectory ? 'Rename Folder' : noteExt ? 'Rename Note' : 'Rename File',
+      initialValue: shownName,
+      placeholder: shownName,
       confirmLabel: 'Rename'
     })
+    const newName =
+      answer?.trim() && noteExt && !isMarkdownPath(answer.trim())
+        ? `${answer.trim()}${noteExt}`
+        : answer
     if (!newName || !newName.trim() || newName.trim() === currentName) return
 
     if (get().config.settings.confirmOnRename) {
@@ -850,6 +914,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     scheduleSaveMetadata(ws, nextMetadata)
   },
 
+  openTag: (tag) => {
+    set({ tagFilter: tag })
+    get().openModule('notes')
+  },
+
   openFileTab: (filePath, title, paneId) => {
     const ws = get().activeWorkspace
     const { metadata } = get()
@@ -887,17 +956,24 @@ export const useAppStore = create<AppState>((set, get) => ({
       return
     }
 
-    const fileName = cleanTarget.toLowerCase().endsWith('.md') ? cleanTarget : `${cleanTarget}.md`
-    const stem = cleanTarget.replace(/\.md$/i, '').split('/').pop() ?? cleanTarget
-    const created = await window.reves.fs.createFile(ws.path, fileName, `# ${stem}\n\n`)
-    if (!created.ok || !created.data) {
-      get().notify(created.error ?? `Could not create "${fileName}".`, 'error')
+    // A missing picture, PDF or recording is a broken link, not a note to create
+    if (/\.[a-z0-9]{2,5}$/i.test(cleanTarget) && !isMarkdownPath(cleanTarget)) {
+      get().notify(`Could not find "${cleanTarget}" in this workspace.`, 'error')
       return
     }
-    await get().refreshDirectory(ws.path)
-    await window.reves.index.rebuild()
-    get().openFileTab(created.data.path, created.data.name, paneId)
-    get().notify(`Created linked note "${created.data.name}"`, 'success')
+    const relative = cleanTarget.replace(/\.md$/i, '').replace(/[<>:"|?*]/g, '-')
+    const stem = relative.split('/').pop() ?? relative
+    // [[folder/note]] names its own place; [[note]] goes to the default folder
+    const filePath = joinPath(relative.includes('/') ? ws.path : getDefaultNoteDir(), `${relative}.md`)
+    const created = await window.reves.fs.writeFileText(filePath, `# ${stem}\n\n`, false)
+    if (!created.ok) {
+      get().notify(created.error ?? `Could not create "${stem}".`, 'error')
+      return
+    }
+    await get().refreshDirectory(getParentDir(filePath))
+    freshNotePath = filePath
+    get().openFileTab(filePath, undefined, paneId)
+    get().notify(`Created linked note "${stem}"`, 'success')
   },
 
   closeTab: (paneId, tabId) => {

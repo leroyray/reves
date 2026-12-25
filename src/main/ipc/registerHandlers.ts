@@ -100,6 +100,13 @@ export function registerIpcHandlers(
     platform: process.platform
   }))
 
+  ipcMain.handle(IPC_CHANNELS.APP_OPEN_URL, async (_e, url: unknown) =>
+    wrap(async () => {
+      const target = z.string().regex(/^(https?|mailto):/i).parse(url)
+      await shell.openExternal(target)
+    })
+  )
+
   // Window controls
   ipcMain.handle(IPC_CHANNELS.WINDOW_MINIMIZE, () => {
     getWindow()?.minimize()
@@ -207,6 +214,9 @@ export function registerIpcHandlers(
       const validated = SettingsPatchSchema.parse(patch) as Partial<AppSettings>
       const updated = await configService.updateSettings(validated)
       const win = getWindow()
+      if (win && validated.spellcheckEnabled !== undefined) {
+        win.webContents.session.setSpellCheckerEnabled(validated.spellcheckEnabled)
+      }
       if (win && validated.spellcheckLanguages) {
         try {
           const available = win.webContents.session.availableSpellCheckerLanguages
@@ -404,6 +414,10 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.INDEX_LIST_NOTES, async () =>
     wrap(async () => indexService.listNotes())
+  )
+
+  ipcMain.handle(IPC_CHANNELS.INDEX_LIST_FILES, async () =>
+    wrap(async () => indexService.listFiles())
   )
 
   ipcMain.handle(IPC_CHANNELS.INDEX_SEARCH, async (_e, query: unknown, limit?: unknown) =>

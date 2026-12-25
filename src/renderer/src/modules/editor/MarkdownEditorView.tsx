@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EditorState, Compartment } from '@codemirror/state'
+import { EditorState, Compartment, type Extension } from '@codemirror/state'
 import {
   EditorView,
   keymap,
@@ -14,8 +14,6 @@ import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { searchKeymap, openSearchPanel } from '@codemirror/search'
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
-import MarkdownIt from 'markdown-it'
-import { parse as parseYaml } from 'yaml'
 import {
   Bold,
   CheckSquare,
@@ -40,20 +38,18 @@ import {
   Quote,
   Save,
   Search,
+  Star,
   Strikethrough,
   Table2
 } from 'lucide-react'
-import type { BacklinkEntry, EditorViewMode, NoteMeta } from '@shared/types'
-import { isSamePath } from '@shared/utils'
+import type { BacklinkEntry, EditorViewMode, VaultFile } from '@shared/types'
+import { displayFileName, isSamePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
+import { registerFlusher } from '@/utils/flushRegistry'
+import { ImageLightbox, type LightboxImage } from '@/components/ImageLightbox'
+import { getEmbedKind, parseBannerSource, splitFrontmatter } from './embedUtils'
 import { createLivePreviewExtension } from './livePreviewExtension'
-
-const mdRenderer = new MarkdownIt({
-  html: false,
-  linkify: true,
-  typographer: true,
-  breaks: true
-})
+import { NoteBanner, ReadingView } from './ReadingView'
 
 const editorHighlightStyle = HighlightStyle.define([
   { tag: tags.heading, color: 'var(--fg-primary)', fontWeight: '700' },
@@ -68,22 +64,9 @@ const editorHighlightStyle = HighlightStyle.define([
   { tag: tags.comment, color: 'var(--fg-subtle)' }
 ])
 
-function extractFrontmatterForView(content: string): {
-  frontmatter: Record<string, unknown> | null
-  body: string
-} {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
-  if (!match) return { frontmatter: null, body: content }
-  try {
-    const parsed = parseYaml(match[1])
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { frontmatter: parsed as Record<string, unknown>, body: content.slice(match[0].length) }
-    }
-  } catch {
-    // Ignore malformed frontmatter
-  }
-  return { frontmatter: null, body: content }
-}
+// CodeMirror turns the browser spellchecker off unless told otherwise
+const spellcheckAttrs = (enabled: boolean): Extension =>
+  EditorView.contentAttributes.of({ spellcheck: String(enabled) })
 
 interface MarkdownEditorViewProps {
   filePath: string
@@ -92,14 +75,16 @@ interface MarkdownEditorViewProps {
 export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.Element {
   const settings = useAppStore((s) => s.config.settings)
   const pinnedPaths = useAppStore((s) => s.metadata.pinnedPaths)
+  const favoritePaths = useAppStore((s) => s.metadata.favoritePaths)
   const indexRevision = useAppStore((s) => s.indexRevision)
-  const activeWorkspace = useAppStore((s) => s.activeWorkspace)
 
   const openOrCreateNoteByLink = useAppStore((s) => s.openOrCreateNoteByLink)
   const openFileTab = useAppStore((s) => s.openFileTab)
   const openExternal = useAppStore((s) => s.openExternal)
   const revealInExplorer = useAppStore((s) => s.revealInExplorer)
   const togglePinPath = useAppStore((s) => s.togglePinPath)
+  const toggleFavoritePath = useAppStore((s) => s.toggleFavoritePath)
+  const confirm = useAppStore((s) => s.confirm)
   const notify = useAppStore((s) => s.notify)
 
   const [content, setContent] = useState('')
@@ -107,38 +92,55 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
-  const [mode, setMode] = useState<EditorViewMode>(settings.editorDefaultMode)
+  const [mode, setMode] = useState<EditorViewMode>(() =>
+    // A note that was just created is empty, so start it in the editor
+    useAppStore.getState().takeFreshNote(filePath) ? 'live' : settings.editorDefaultMode
+  )
   const [showBacklinks, setShowBacklinks] = useState(true)
   const [backlinks, setBacklinks] = useState<BacklinkEntry[]>([])
-  const [vaultNotes, setVaultNotes] = useState<NoteMeta[]>([])
+  const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
 
   const editorHostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const modeCompartmentRef = useRef(new Compartment())
   const lineNumCompartmentRef = useRef(new Compartment())
+  const spellcheckCompartmentRef = useRef(new Compartment())
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const latestContentRef = useRef('')
   const savedContentRef = useRef('')
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const isDirty = content !== savedContent
+  const isFavorite = favoritePaths.some((p) => isSamePath(p, filePath))
   const isPinned = pinnedPaths.some((p) => isSamePath(p, filePath))
   const fileName = filePath.replace(/\\/g, '/').split('/').pop() ?? filePath
+
+  const writeQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const recentWritesRef = useRef<string[]>([])
+
+  const openImage = useCallback((src: string, alt: string) => setLightbox({ src, alt }), [])
+  const closeImage = useCallback(() => setLightbox(null), [])
 
   const saveFile = useCallback(
     async (textToSave?: string) => {
       const targetText = textToSave ?? latestContentRef.current
-      if (targetText === savedContentRef.current) return
-      setSaving(true)
-      const res = await window.reves.fs.writeFileText(filePath, targetText, true)
-      setSaving(false)
-      if (!res.ok) {
-        notify(res.error ?? 'Failed to save note.', 'error')
-        return
+      // Writes run one after another so an older version can never land last
+      const run = async (): Promise<void> => {
+        if (targetText === savedContentRef.current) return
+        setSaving(true)
+        recentWritesRef.current = [...recentWritesRef.current.slice(-4), targetText]
+        const res = await window.reves.fs.writeFileText(filePath, targetText, true)
+        setSaving(false)
+        if (!res.ok) {
+          notify(res.error ?? 'Failed to save note.', 'error')
+          return
+        }
+        savedContentRef.current = targetText
+        setSavedContent(targetText)
+        setLastSavedAt(Date.now())
       }
-      savedContentRef.current = targetText
-      setSavedContent(targetText)
-      setLastSavedAt(Date.now())
+      writeQueueRef.current = writeQueueRef.current.then(run, run)
+      await writeQueueRef.current
     },
     [filePath, notify]
   )
@@ -174,39 +176,100 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
     }
   }, [filePath, notify])
 
-  // Load backlinks and vault notes for autocomplete
+  // Save when the window loses focus or closes, not only after the typing pause
+  useEffect(() => {
+    const flush = async (): Promise<void> => {
+      if (useAppStore.getState().config.settings.autoSave) await saveFile()
+    }
+    const onBlur = (): void => void flush()
+    window.addEventListener('blur', onBlur)
+    const unregister = registerFlusher(flush)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      unregister()
+    }
+  }, [saveFile])
+
+  // Follow changes made to this note outside the editor (link updates, other apps, sync)
+  useEffect(() => {
+    let asking = false
+    return window.reves.fs.onChange(async (event) => {
+      if (asking || event.event === 'unlink' || !isSamePath(event.path, filePath)) return
+      const res = await window.reves.fs.readFileText(filePath)
+      if (!res.ok || typeof res.data !== 'string') return
+      const disk = res.data
+      if (disk === savedContentRef.current || recentWritesRef.current.includes(disk)) return
+      if (latestContentRef.current !== savedContentRef.current) {
+        if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+        asking = true
+        const reload = await confirm({
+          title: 'Note changed on disk',
+          message: 'Another program changed this note while you had unsaved edits.',
+          confirmLabel: 'Load Disk Version',
+          cancelLabel: 'Keep My Edits',
+          variant: 'warning'
+        })
+        asking = false
+        if (!reload) {
+          savedContentRef.current = disk
+          setSavedContent(disk)
+          await saveFile()
+          return
+        }
+      }
+      savedContentRef.current = disk
+      latestContentRef.current = disk
+      setSavedContent(disk)
+      setContent(disk)
+      const view = viewRef.current
+      if (view) {
+        const text = disk.replace(/\r\n/g, '\n')
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: text },
+          selection: { anchor: Math.min(view.state.selection.main.anchor, text.length) },
+          filter: false
+        })
+      }
+    })
+  }, [filePath, confirm, saveFile])
+
+  // Load backlinks and vault files for autocomplete
   useEffect(() => {
     window.reves.index.getBacklinks(filePath).then((res) => {
       if (res.ok && res.data) setBacklinks(res.data)
     })
-    window.reves.index.listNotes().then((res) => {
-      if (res.ok && res.data) setVaultNotes(res.data)
+    window.reves.index.listFiles().then((res) => {
+      if (res.ok && res.data) vaultFilesRef.current = res.data
     })
   }, [filePath, indexRevision])
 
-  const vaultNotesRef = useRef<NoteMeta[]>([])
-  vaultNotesRef.current = vaultNotes
+  const vaultFilesRef = useRef<VaultFile[]>([])
 
   // Mount CodeMirror 6 when in edit modes
   useEffect(() => {
     if (loading || mode === 'reading' || !editorHostRef.current) return
 
     const wikiCompletion = (context: CompletionContext): CompletionResult | null => {
-      const before = context.matchBefore(/\[\[[^\]\n]*/)
+      const before = context.matchBefore(/!?\[\[[^\]\n|]*/)
       if (!before) return null
-      const typed = before.text.slice(2).toLowerCase()
-      const options = vaultNotesRef.current
-        .filter((n) => n.stem.toLowerCase().includes(typed) || n.relativePath.toLowerCase().includes(typed))
-        .slice(0, 20)
-        .map((n) => ({
-          label: n.stem,
-          detail: n.folder ? n.folder : undefined,
-          apply: `${n.stem}]]`
-        }))
-      return {
-        from: before.from + 2,
-        options
-      }
+      const isEmbed = before.text.startsWith('!')
+      const start = isEmbed ? 3 : 2
+      const typed = before.text.slice(start).toLowerCase()
+      // Skip the closing brackets if they are already there
+      const closed = context.state.sliceDoc(context.pos, context.pos + 2) === ']]'
+      const options = vaultFilesRef.current
+        .filter((f) => {
+          const isNote = f.ext === 'md' || f.ext === 'markdown'
+          if (!isNote && !isEmbed && getEmbedKind(f.name) === 'other') return false
+          return f.relativePath.toLowerCase().includes(typed)
+        })
+        .sort((a, b) => Number(b.ext !== 'md') * Number(isEmbed) - Number(a.ext !== 'md') * Number(isEmbed))
+        .slice(0, 30)
+        .map((f) => {
+          const label = f.ext === 'md' || f.ext === 'markdown' ? f.stem : f.name
+          return { label, detail: f.folder || undefined, apply: closed ? label : `${label}]]` }
+        })
+      return { from: before.from + start, options, filter: false }
     }
 
     const wrapSelection = (view: EditorView, before: string, after = before): boolean => {
@@ -222,12 +285,17 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
       return true
     }
 
+    const usesCrlf = latestContentRef.current.includes('\r\n')
+    const doc = latestContentRef.current.replace(/\r\n/g, '\n')
     const state = EditorState.create({
-      doc: latestContentRef.current,
+      doc,
+      // Start in the text, not in the hidden properties
+      selection: { anchor: mode === 'live' ? splitFrontmatter(doc).bodyStart : 0 },
       extensions: [
         history(),
         highlightActiveLine(),
         EditorView.lineWrapping,
+        spellcheckCompartmentRef.current.of(spellcheckAttrs(settings.spellcheckEnabled)),
         cmPlaceholder('Start writing in Markdown... Type [[ to link a note'),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(editorHighlightStyle),
@@ -235,8 +303,10 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
         lineNumCompartmentRef.current.of(settings.editorLineNumbers ? lineNumbers() : []),
         modeCompartmentRef.current.of(
           mode === 'live'
-            ? createLivePreviewExtension((target) => {
-                openOrCreateNoteByLink(target, filePath)
+            ? createLivePreviewExtension({
+                notePath: filePath,
+                onOpenWikiLink: (target) => openOrCreateNoteByLink(target, filePath),
+                onOpenImageLightbox: openImage
               })
             : []
         ),
@@ -274,7 +344,9 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            const next = update.state.doc.toString()
+            // Keep Windows line endings in files that already use them
+            const text = update.state.doc.toString()
+            const next = usesCrlf ? text.replace(/\n/g, '\r\n') : text
             latestContentRef.current = next
             setContent(next)
             if (useAppStore.getState().config.settings.autoSave) {
@@ -298,18 +370,19 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
       view.destroy()
       viewRef.current = null
     }
-  }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink])
+  }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink, openImage])
 
-  // Reconfigure live preview vs source without destroying editor
+  // Apply editor settings without recreating the editor
   useEffect(() => {
     const view = viewRef.current
     if (!view) return
     view.dispatch({
       effects: [
-        lineNumCompartmentRef.current.reconfigure(settings.editorLineNumbers ? lineNumbers() : [])
+        lineNumCompartmentRef.current.reconfigure(settings.editorLineNumbers ? lineNumbers() : []),
+        spellcheckCompartmentRef.current.reconfigure(spellcheckAttrs(settings.spellcheckEnabled))
       ]
     })
-  }, [settings.editorLineNumbers])
+  }, [settings.editorLineNumbers, settings.spellcheckEnabled])
 
   const insertSnippet = (before: string, after = '', placeholderText = ''): void => {
     const view = viewRef.current
@@ -358,77 +431,8 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
     return { words, chars: content.length, mins }
   }, [content])
 
-  // Rendered HTML + frontmatter for Reading mode
-  const readingData = useMemo(() => {
-    if (mode !== 'reading') return null
-    const { frontmatter, body } = extractFrontmatterForView(content)
-    // Pre-process [[wiki-links]] and ![[embeds]] into safe markdown/placeholder tokens
-    const transformed = body.replace(
-      /(!?)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g,
-      (_full, embed: string, target: string, _heading: string | undefined, alias: string | undefined) => {
-        const clean = target.trim()
-        const label = (alias ?? clean).trim()
-        if (embed === '!') {
-          const lower = clean.toLowerCase()
-          if (/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(lower)) {
-            return `![${label}](reves-embed-img:${encodeURIComponent(clean)})`
-          }
-          if (/\.pdf$/i.test(lower)) {
-            return `[PDF Embed: ${label}](reves-embed-pdf:${encodeURIComponent(clean)})`
-          }
-        }
-        return `[${label}](reves-wiki:${encodeURIComponent(clean)})`
-      }
-    )
-
-    const rawHtml = mdRenderer.render(transformed)
-    return { frontmatter, html: rawHtml }
-  }, [mode, content])
-
-  const handleReadingClick = async (e: React.MouseEvent<HTMLDivElement>): Promise<void> => {
-    const anchor = (e.target as HTMLElement).closest('a')
-    if (!anchor) return
-    const href = anchor.getAttribute('href') ?? ''
-    if (href.startsWith('reves-wiki:')) {
-      e.preventDefault()
-      const target = decodeURIComponent(href.slice('reves-wiki:'.length))
-      await openOrCreateNoteByLink(target, filePath)
-    } else if (href.startsWith('reves-embed-pdf:')) {
-      e.preventDefault()
-      const target = decodeURIComponent(href.slice('reves-embed-pdf:'.length))
-      const res = await window.reves.index.resolveLink(target, filePath)
-      if (res.ok && res.data) {
-        openFileTab(res.data)
-      } else {
-        notify(`Could not locate "${target}"`, 'error')
-      }
-    }
-  }
-
-  // Resolve local images inside reading mode after render
-  const readingContainerRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (mode !== 'reading' || !readingContainerRef.current) return
-    const imgs = readingContainerRef.current.querySelectorAll('img')
-    imgs.forEach(async (img) => {
-      const src = img.getAttribute('src') ?? ''
-      if (src.startsWith('reves-embed-img:')) {
-        const target = decodeURIComponent(src.slice('reves-embed-img:'.length))
-        const res = await window.reves.index.resolveLink(target, filePath)
-        if (res.ok && res.data) {
-          img.src = `reves-file://local?path=${encodeURIComponent(res.data)}`
-        }
-      } else if (src && !src.startsWith('http') && !src.startsWith('reves-file:') && !src.startsWith('data:')) {
-        const res = await window.reves.index.resolveLink(src, filePath)
-        if (res.ok && res.data) {
-          img.src = `reves-file://local?path=${encodeURIComponent(res.data)}`
-        } else if (activeWorkspace) {
-          const fallback = `${activeWorkspace.path}/${src}`
-          img.src = `reves-file://local?path=${encodeURIComponent(fallback)}`
-        }
-      }
-    })
-  }, [mode, readingData?.html, filePath, activeWorkspace])
+  const note = useMemo(() => splitFrontmatter(content), [content])
+  const banner = parseBannerSource(note.frontmatter?.banner)
 
   if (loading) {
     return (
@@ -456,7 +460,9 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
       {/* Top Note Header */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-border-subtle bg-bg-surface">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold text-fg-primary truncate">{fileName}</span>
+          <span className="text-xs font-semibold text-fg-primary truncate">
+            {displayFileName(fileName, settings.hideMarkdownExtension)}
+          </span>
           {saving ? (
             <span className="text-[10px] text-fg-muted">Saving...</span>
           ) : isDirty ? (
@@ -519,8 +525,18 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
 
           <button
             type="button"
+            onClick={() => toggleFavoritePath(filePath)}
+            title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+            className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+          >
+            <Star
+              className={`w-3.5 h-3.5 ${isFavorite ? 'text-[#d49a47] fill-[#d49a47]' : ''}`}
+            />
+          </button>
+          <button
+            type="button"
             onClick={() => togglePinPath(filePath)}
-            title={isPinned ? 'Unpin Favorite' : 'Pin Favorite'}
+            title={isPinned ? 'Unpin from Top of Folder' : 'Pin to Top of Folder'}
             className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
           >
             {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
@@ -633,35 +649,19 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
       {/* Main Editor + Backlinks split */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <div className="flex-1 min-w-0 overflow-y-auto">
-          {mode === 'reading' && readingData ? (
-            <div className="max-w-3xl mx-auto px-8 py-7 selectable">
-              {readingData.frontmatter && Object.keys(readingData.frontmatter).length > 0 && (
-                <div className="mb-6 rounded-lg border border-border-subtle bg-bg-elevated/60 p-3.5">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle mb-2">
-                    Properties
-                  </div>
-                  <div className="grid grid-cols-[120px_1fr] gap-y-1.5 gap-x-3 text-xs">
-                    {Object.entries(readingData.frontmatter).map(([k, v]) => (
-                      <div key={k} className="contents">
-                        <span className="text-fg-muted font-medium truncate">{k}</span>
-                        <span className="text-fg-primary break-words">
-                          {Array.isArray(v) ? v.join(', ') : String(v)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div
-                ref={readingContainerRef}
-                onClick={handleReadingClick}
-                className="reves-markdown-reading"
-                dangerouslySetInnerHTML={{ __html: readingData.html }}
-              />
-            </div>
+          {banner && mode !== 'source' && (
+            <NoteBanner source={banner} notePath={filePath} onOpenImage={openImage} />
+          )}
+          {mode === 'reading' ? (
+            <ReadingView
+              body={note.body}
+              frontmatter={note.frontmatter}
+              notePath={filePath}
+              onOpenImage={openImage}
+            />
           ) : (
-            <div className="h-full max-w-4xl mx-auto px-6 py-5">
-              <div ref={editorHostRef} className="reves-cm-host h-full" />
+            <div className="min-h-full max-w-4xl mx-auto px-6 py-5">
+              <div ref={editorHostRef} className="reves-cm-host" />
             </div>
           )}
         </div>
@@ -716,6 +716,8 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
           {mode !== 'reading' && <span>Ctrl+Click [[link]] to open</span>}
         </div>
       </footer>
+
+      {lightbox && <ImageLightbox image={lightbox} onClose={closeImage} />}
     </div>
   )
 }

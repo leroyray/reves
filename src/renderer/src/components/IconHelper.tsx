@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Table2,
   Compass,
   File,
   FileAudio,
@@ -53,6 +54,9 @@ export function FileTypeIcon({
   extension: string
   className?: string
 }): JSX.Element {
+  if (extension.toLowerCase() === '.base') {
+    return <Table2 className={`${className} text-accent`} />
+  }
   const cat = getFileCategory(extension)
   switch (cat) {
     case 'markdown':

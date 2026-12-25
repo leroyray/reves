@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   FolderOpen,
   FolderRoot,
@@ -11,7 +11,7 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react'
-import { ACCENT_PRESETS, type ThemeMode } from '@shared/types'
+import { ACCENT_PRESETS, SPELLCHECK_LANGUAGES, type ThemeMode } from '@shared/types'
 import { useAppStore } from '@/store/useAppStore'
 
 type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'snippets' | 'about'
@@ -50,6 +50,15 @@ export function SettingsView(): JSX.Element {
   const createSnippet = useAppStore((s) => s.createSnippet)
   const toggleSnippet = useAppStore((s) => s.toggleSnippet)
   const prompt = useAppStore((s) => s.prompt)
+
+  const [folders, setFolders] = useState<string[]>([])
+  useEffect(() => {
+    if (section !== 'files' || !activeWorkspace) return
+    window.reves.index.listFolders().then((res) => {
+      if (res.ok && res.data) setFolders(res.data)
+    })
+  }, [section, activeWorkspace])
+  const noteFolder = settings.defaultNewNoteFolder
 
   const navItems: { id: SettingsSection; label: string; icon: JSX.Element }[] = [
     { id: 'appearance', label: 'Appearance', icon: <Palette className="w-3.5 h-3.5" /> },
@@ -335,8 +344,40 @@ export function SettingsView(): JSX.Element {
               </SettingRow>
 
               <SettingRow
+                label="Default Folder for New Notes"
+                description="Where New Note and links to missing notes create files. New Note in a folder's right-click menu still uses that folder."
+              >
+                <select
+                  aria-label="Default folder for new notes"
+                  value={noteFolder}
+                  onChange={(e) => updateSettings({ defaultNewNoteFolder: e.target.value })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="">Workspace root</option>
+                  {noteFolder && !folders.includes(noteFolder) && (
+                    <option value={noteFolder}>{noteFolder} (not found)</option>
+                  )}
+                  {folders.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow
+                label="Hide .md Extension"
+                description="Show notes by name only in the explorer, tabs, and lists."
+              >
+                <Toggle
+                  checked={settings.hideMarkdownExtension}
+                  onChange={(checked) => updateSettings({ hideMarkdownExtension: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
                 label="Show File Extensions"
-                description="Display extensions like .md, .pdf, and .png in the sidebar tree."
+                description="Display extensions like .pdf and .png in the sidebar tree."
               >
                 <Toggle
                   checked={settings.showFileExtensions}
@@ -372,6 +413,51 @@ export function SettingsView(): JSX.Element {
                   onChange={(checked) => updateSettings({ autoSave: checked })}
                 />
               </SettingRow>
+
+              <SettingRow
+                label="Spellcheck"
+                description="Underline misspelled words while editing. Right-click a word for suggestions."
+              >
+                <Toggle
+                  checked={settings.spellcheckEnabled}
+                  onChange={(checked) => updateSettings({ spellcheckEnabled: checked })}
+                />
+              </SettingRow>
+
+              {settings.spellcheckEnabled && (
+                <div
+                  role="group"
+                  aria-label="Spellcheck languages"
+                  className="flex flex-wrap gap-1.5 pb-3 border-b border-border-subtle/70"
+                >
+                  {SPELLCHECK_LANGUAGES.map(({ code, label }) => {
+                    const on = settings.spellcheckLanguages.includes(code)
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-pressed={on}
+                        // At least one language has to stay on
+                        disabled={on && settings.spellcheckLanguages.length === 1}
+                        onClick={() =>
+                          updateSettings({
+                            spellcheckLanguages: on
+                              ? settings.spellcheckLanguages.filter((l) => l !== code)
+                              : [...settings.spellcheckLanguages, code]
+                          })
+                        }
+                        className={`px-2.5 py-1 rounded-full text-2xs border transition-colors ${
+                          on
+                            ? 'bg-accent-soft border-accent/40 text-accent'
+                            : 'border-border-default text-fg-secondary hover:text-fg-primary'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
 
               <SettingRow
                 label="Show Editor Line Numbers"

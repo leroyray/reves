@@ -8,6 +8,15 @@ export function isSamePath(a: string, b: string): boolean {
   return normalizePath(a).toLowerCase() === normalizePath(b).toLowerCase()
 }
 
+export function isMarkdownPath(p: string): boolean {
+  return /\.(md|markdown)$/i.test(p)
+}
+
+/** File name as shown in the UI: Markdown extensions are hidden unless the user opts in. */
+export function displayFileName(name: string, hideMarkdown = true): string {
+  return hideMarkdown ? name.replace(/\.(md|markdown)$/i, '') : name
+}
+
 export function formatFileSize(bytes: number): string {
   if (bytes === 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -34,12 +43,12 @@ export function getFileCategory(
   const ext = extension.toLowerCase()
   if (['.md', '.markdown', '.mdx'].includes(ext)) return 'markdown'
   if (ext === '.pdf') return 'pdf'
-  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.tif', '.tiff'].includes(ext)) {
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif', '.ico', '.tif', '.tiff'].includes(ext)) {
     return 'image'
   }
   if (['.mp3', '.wav', '.flac', '.aac', '.ogg', '.m4a', '.opus'].includes(ext)) return 'audio'
   if (['.mp4', '.mkv', '.webm', '.mov', '.avi'].includes(ext)) return 'video'
-  if (['.txt', '.json', '.yaml', '.yml', '.csv', '.css', '.js', '.ts', '.tsx', '.html', '.xml'].includes(ext)) {
+  if (['.txt', '.json', '.yaml', '.yml', '.csv', '.css', '.js', '.ts', '.tsx', '.html', '.xml', '.base'].includes(ext)) {
     return 'text'
   }
   return 'other'
@@ -96,3 +105,6 @@ export function darkenHex(hex: string, amount = 0.14): string {
   const b = clamp(parseInt(cleaned.slice(4, 6), 16) * (1 - amount))
   return `#${[r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')}`
 }
+
+/** Tag filter value for "No tags". Tags are stored without "#", so it can never match a real one. */
+export const NO_TAGS = '#none'

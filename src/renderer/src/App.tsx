@@ -76,7 +76,8 @@ export function App(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const mod = e.ctrlKey || e.metaKey
-      if (!mod) return
+      // The editor already used this key (Ctrl+B is bold there)
+      if (!mod || e.defaultPrevented) return
 
       const key = e.key.toLowerCase()
       if (key === 'b') {

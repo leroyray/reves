@@ -1,6 +1,6 @@
 import { FolderPlus, FilePlus, Settings, FolderRoot, Clock } from 'lucide-react'
 import { MODULES, type ModuleId } from '@shared/types'
-import { formatRelativeDate, normalizePath } from '@shared/utils'
+import { displayFileName, formatRelativeDate, normalizePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { FileTypeIcon, ModuleIcon } from '@/components/IconHelper'
 
@@ -15,7 +15,9 @@ export function ModulePlaceholder({ moduleId }: { moduleId: ModuleId }): JSX.Ele
   const recentPaths = useAppStore((s) => s.metadata.recentPaths)
   const pickAndAddWorkspace = useAppStore((s) => s.pickAndAddWorkspace)
   const openWorkspace = useAppStore((s) => s.openWorkspace)
-  const createFileInFolder = useAppStore((s) => s.createFileInFolder)
+  const createNote = useAppStore((s) => s.createNote)
+  const hideMd = useAppStore((s) => s.config.settings.hideMarkdownExtension)
+  const noteFolder = useAppStore((s) => s.config.settings.defaultNewNoteFolder)
   const createFolderInFolder = useAppStore((s) => s.createFolderInFolder)
   const openModule = useAppStore((s) => s.openModule)
   const openFileTab = useAppStore((s) => s.openFileTab)
@@ -57,14 +59,14 @@ export function ModulePlaceholder({ moduleId }: { moduleId: ModuleId }): JSX.Ele
               <>
                 <button
                   type="button"
-                  onClick={() => createFileInFolder(activeWorkspace.path)}
+                  onClick={() => createNote()}
                   className="flex items-start gap-3 p-4 rounded-lg bg-bg-elevated border border-border-default hover:border-accent text-left transition-colors"
                 >
                   <FilePlus className="w-4 h-4 text-accent mt-0.5 shrink-0" />
                   <div>
                     <div className="text-xs font-semibold text-fg-primary">Create a New Note</div>
                     <div className="mt-1 text-2xs text-fg-muted">
-                      Creates a standard .md file in {activeWorkspace.name}.
+                      Creates a Markdown note in {noteFolder || activeWorkspace.name}.
                     </div>
                   </div>
                 </button>
@@ -170,7 +172,9 @@ export function ModulePlaceholder({ moduleId }: { moduleId: ModuleId }): JSX.Ele
                       className="w-full flex items-center gap-2.5 px-4 py-2 text-left hover:bg-bg-hover transition-colors"
                     >
                       <FileTypeIcon extension={ext} className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-xs text-fg-primary truncate flex-1">{name}</span>
+                      <span className="text-xs text-fg-primary truncate flex-1">
+                        {displayFileName(name, hideMd)}
+                      </span>
                       <span className="text-2xs text-fg-subtle truncate max-w-[300px]">{p}</span>
                     </button>
                   )

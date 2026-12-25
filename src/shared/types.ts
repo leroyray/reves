@@ -32,6 +32,22 @@ export interface NoteMeta {
   modifiedAt: number
 }
 
+/** One row of data available to .base views (notes and every other vault file). */
+export interface VaultFile {
+  path: string
+  relativePath: string
+  name: string
+  stem: string
+  folder: string
+  ext: string
+  size: number
+  createdAt: number
+  modifiedAt: number
+  tags: string[]
+  links: string[]
+  properties: Record<string, unknown>
+}
+
 export interface BacklinkEntry {
   sourcePath: string
   sourceName: string
@@ -279,6 +295,21 @@ export const MODULES: ModuleDefinition[] = [
     phase: 1,
     shortcut: 'Ctrl+,'
   }
+]
+
+export const SPELLCHECK_LANGUAGES = [
+  { code: 'en-US', label: 'English (US)' },
+  { code: 'en-GB', label: 'English (UK)' },
+  { code: 'fr', label: 'French' },
+  { code: 'es', label: 'Spanish' },
+  { code: 'de', label: 'German' },
+  { code: 'it', label: 'Italian' },
+  { code: 'pt-BR', label: 'Portuguese (Brazil)' },
+  { code: 'pt-PT', label: 'Portuguese (Portugal)' },
+  { code: 'nl', label: 'Dutch' },
+  { code: 'pl', label: 'Polish' },
+  { code: 'sv', label: 'Swedish' },
+  { code: 'ru', label: 'Russian' }
 ]
 
 export const ACCENT_PRESETS = [

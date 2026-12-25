@@ -1,12 +1,12 @@
-import { app, BrowserWindow, Menu, net, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, protocol, shell } from 'electron'
 import path from 'path'
-import { pathToFileURL } from 'url'
 import { IPC_CHANNELS } from '@shared/channels'
 import { ConfigService } from './services/configService'
 import { WorkspaceService } from './services/workspaceService'
 import { FileService, assertPathInsideRoot } from './services/fileService'
 import { WatcherService } from './services/watcherService'
 import { IndexService } from './services/indexService'
+import { serveLocalFile } from './services/mediaProtocol'
 import { registerIpcHandlers } from './ipc/registerHandlers'
 
 // Register custom local-file protocol before app is ready
@@ -23,6 +23,10 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let mainWindow: BrowserWindow | null = null
+
+function openWebUrl(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) shell.openExternal(url).catch(() => {})
+}
 const configService = new ConfigService()
 const workspaceService = new WorkspaceService()
 const fileService = new FileService()
@@ -64,6 +68,7 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      plugins: true, // Built-in PDF viewer
       spellcheck: settings.spellcheckEnabled
     }
   })
@@ -100,6 +105,35 @@ function createWindow(): void {
     if (menuItems.length > 0) {
       Menu.buildFromTemplate(menuItems).popup({ window: mainWindow ?? undefined })
     }
+  })
+
+  // The app window must never leave the app: web links open in the default browser
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openWebUrl(url)
+    return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url === mainWindow?.webContents.getURL()) return
+    event.preventDefault()
+    openWebUrl(url)
+  })
+
+  // Let the renderer write unsaved notes before the window goes away
+  let readyToClose = false
+  mainWindow.on('close', (event) => {
+    const win = mainWindow
+    if (readyToClose || !win || win.webContents.isCrashed()) return
+    event.preventDefault()
+    const finish = (): void => {
+      if (readyToClose) return
+      readyToClose = true
+      clearTimeout(timer)
+      ipcMain.removeListener(IPC_CHANNELS.APP_FLUSH_DONE, finish)
+      if (!win.isDestroyed()) win.close()
+    }
+    const timer = setTimeout(finish, 3000)
+    ipcMain.on(IPC_CHANNELS.APP_FLUSH_DONE, finish)
+    win.webContents.send(IPC_CHANNELS.APP_FLUSH_REQUEST)
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -143,7 +177,7 @@ if (!gotSingleInstanceLock) {
     protocol.handle('reves-file', (request) => {
       try {
         const parsed = new URL(request.url)
-        const rawPath = decodeURIComponent(parsed.searchParams.get('path') ?? '')
+        const rawPath = parsed.searchParams.get('path') ?? ''
         if (!rawPath) {
           return new Response('Missing file path', { status: 400 })
         }
@@ -160,7 +194,7 @@ if (!gotSingleInstanceLock) {
         if (!allowedPath) {
           return new Response('Access denied', { status: 403 })
         }
-        return net.fetch(pathToFileURL(allowedPath).toString())
+        return serveLocalFile(allowedPath, request)
       } catch {
         return new Response('Invalid request', { status: 400 })
       }

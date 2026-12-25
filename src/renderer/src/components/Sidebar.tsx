@@ -19,11 +19,18 @@ import {
   RefreshCw,
   Search,
   Star,
+  Table2,
   Trash2,
   X
 } from 'lucide-react'
 import type { FileNode, SortField } from '@shared/types'
-import { isSamePath, normalizePath, sortFileNodes } from '@shared/utils'
+import {
+  displayFileName,
+  isMarkdownPath,
+  isSamePath,
+  normalizePath,
+  sortFileNodes
+} from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon } from './IconHelper'
@@ -39,11 +46,7 @@ function getDisplayName(
   hideMd: boolean
 ): string {
   if (isDir) return name
-  const lower = name.toLowerCase()
-  if (hideMd && (lower.endsWith('.md') || lower.endsWith('.markdown'))) {
-    const dot = name.lastIndexOf('.')
-    return dot > 0 ? name.slice(0, dot) : name
-  }
+  if (hideMd && isMarkdownPath(name)) return displayFileName(name)
   if (showExt) return name
   const dot = name.lastIndexOf('.')
   return dot > 0 ? name.slice(0, dot) : name
@@ -82,6 +85,7 @@ export function Sidebar(): JSX.Element {
   const setSelectedPath = useAppStore((s) => s.setSelectedPath)
   const setSearchQuery = useAppStore((s) => s.setSearchQuery)
   const createFileInFolder = useAppStore((s) => s.createFileInFolder)
+  const createNote = useAppStore((s) => s.createNote)
   const createFolderInFolder = useAppStore((s) => s.createFolderInFolder)
   const renameEntry = useAppStore((s) => s.renameEntry)
   const deleteEntry = useAppStore((s) => s.deleteEntry)
@@ -129,12 +133,7 @@ export function Sidebar(): JSX.Element {
 
   const getCreationParent = (): string => {
     if (!activeWorkspace) return ''
-    if (!selectedPath) {
-      if (settings.defaultNewNoteFolder) {
-        return `${activeWorkspace.path}\\${settings.defaultNewNoteFolder.replace(/\//g, '\\')}`
-      }
-      return activeWorkspace.path
-    }
+    if (!selectedPath) return activeWorkspace.path
     // If selectedPath is a directory in dirCache or expanded, use it; otherwise use its parent
     const isCachedDir =
       Object.keys(dirCache).some((k) => isSamePath(k, selectedPath)) ||
@@ -159,7 +158,7 @@ export function Sidebar(): JSX.Element {
     if (node.isDirectory) {
       items.push(
         {
-          label: 'New File',
+          label: 'New Note',
           icon: <FilePlus className="w-3.5 h-3.5" />,
           onClick: () => createFileInFolder(node.path)
         },
@@ -167,6 +166,11 @@ export function Sidebar(): JSX.Element {
           label: 'New Folder',
           icon: <FolderPlus className="w-3.5 h-3.5" />,
           onClick: () => createFolderInFolder(node.path)
+        },
+        {
+          label: 'New Base',
+          icon: <Table2 className="w-3.5 h-3.5" />,
+          onClick: () => createFileInFolder(node.path, 'Untitled.base')
         },
         {
           label: isPinned ? 'Unpin from Top of Folder' : 'Pin to Top of Folder',
@@ -238,7 +242,7 @@ export function Sidebar(): JSX.Element {
       y: e.clientY,
       items: [
         {
-          label: 'New File',
+          label: 'New Note',
           icon: <FilePlus className="w-3.5 h-3.5" />,
           onClick: () => createFileInFolder(activeWorkspace.path)
         },
@@ -246,6 +250,11 @@ export function Sidebar(): JSX.Element {
           label: 'New Folder',
           icon: <FolderPlus className="w-3.5 h-3.5" />,
           onClick: () => createFolderInFolder(activeWorkspace.path)
+        },
+        {
+          label: 'New Base',
+          icon: <Table2 className="w-3.5 h-3.5" />,
+          onClick: () => createFileInFolder(activeWorkspace.path, 'Untitled.base')
         },
         { separator: true },
         {
@@ -490,8 +499,16 @@ export function Sidebar(): JSX.Element {
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                title="New File"
-                onClick={() => createFileInFolder(getCreationParent())}
+                title={
+                  settings.defaultNewNoteFolder
+                    ? `New Note in ${settings.defaultNewNoteFolder}`
+                    : 'New Note'
+                }
+                onClick={() =>
+                  settings.defaultNewNoteFolder
+                    ? createNote()
+                    : createFileInFolder(getCreationParent())
+                }
                 className="w-6 h-6 rounded flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
               >
                 <FilePlus className="w-3.5 h-3.5" />
@@ -619,7 +636,14 @@ export function Sidebar(): JSX.Element {
                       <FileTypeIcon extension={item.extension} className="w-3.5 h-3.5 shrink-0" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs text-fg-primary truncate">{item.name}</div>
+                      <div className="text-xs text-fg-primary truncate">
+                        {getDisplayName(
+                          item.name,
+                          item.isDirectory,
+                          settings.showFileExtensions,
+                          settings.hideMarkdownExtension
+                        )}
+                      </div>
                       <div className="text-2xs text-fg-subtle truncate">{item.relativePath}</div>
                     </div>
                   </button>
@@ -752,7 +776,9 @@ export function Sidebar(): JSX.Element {
                         className="w-full flex items-center gap-1.5 px-3 py-1 text-left text-[12px] text-fg-secondary hover:text-fg-primary hover:bg-bg-hover"
                       >
                         <FileTypeIcon extension={ext} className="w-3 h-3 shrink-0" />
-                        <span className="truncate">{name}</span>
+                        <span className="truncate">
+                          {displayFileName(name, settings.hideMarkdownExtension)}
+                        </span>
                       </button>
                     )
                   })}

@@ -152,7 +152,6 @@ body,
 
 /* CodeMirror 6 Editor & Live Preview Styling */
 .reves-cm-host .cm-editor {
-  height: 100%;
   outline: none;
   background: transparent;
   color: var(--fg-primary);
@@ -162,13 +161,13 @@ body,
 }
 
 .reves-cm-host .cm-scroller {
-  overflow: auto;
+  overflow: visible;
   font-family: inherit;
 }
 
 .reves-cm-host .cm-content {
   caret-color: var(--accent);
-  padding: 4px 0 40px 0;
+  padding: 4px 0 40vh 0;
 }
 
 .reves-cm-host .cm-activeLine {
@@ -262,6 +261,42 @@ body,
   border-left: 2px solid var(--accent);
   padding-left: 12px;
   color: var(--fg-secondary);
+}
+
+/* Note banner: fades into the page, with the note's opening line over the fade */
+.reves-banner {
+  display: block;
+  width: 100%;
+  height: 280px;
+  object-fit: cover;
+  cursor: zoom-in;
+  margin-bottom: -88px;
+  -webkit-mask-image: linear-gradient(#000 35%, transparent 96%);
+  mask-image: linear-gradient(#000 35%, transparent 96%);
+}
+/* Reading mode has the properties row above the title, so it starts higher */
+.reves-banner:has(+ .reves-reading-page) {
+  margin-bottom: -124px;
+}
+.reves-banner + * {
+  position: relative;
+}
+/* A halo in the page colour keeps the overlapping text readable on any image */
+.reves-banner + * .reves-markdown-reading > div > :first-child,
+.reves-banner + * .cm-content > .cm-line:first-child {
+  text-shadow:
+    0 0 3px var(--bg-surface),
+    0 0 10px var(--bg-surface),
+    0 0 22px var(--bg-surface);
+}
+.reves-banner + * .reves-properties > button {
+  padding: 2px 8px 2px 5px;
+  border-radius: 999px;
+  color: var(--fg-secondary);
+  background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+}
+.reves-banner + * .reves-properties > div {
+  background: var(--bg-elevated);
 }
 
 /* Markdown Reading Mode */
@@ -361,4 +396,147 @@ body,
   border: none;
   border-top: 1px solid var(--border-default);
   margin: 1.4em 0;
+}
+
+/* HTML inside notes */
+.reves-markdown-reading center {
+  text-align: center;
+}
+.reves-markdown-reading center img,
+.reves-markdown-reading center table {
+  margin-left: auto;
+  margin-right: auto;
+}
+.reves-markdown-reading sup,
+.reves-markdown-reading sub {
+  font-size: 0.75em;
+}
+.reves-markdown-reading mark {
+  background: rgba(217, 160, 91, 0.35);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.reves-markdown-reading > div > :first-child {
+  margin-top: 0;
+}
+
+/* Tag bubbles */
+.reves-markdown-reading a.reves-tag {
+  display: inline-block;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.86em;
+  line-height: 1.65;
+  text-decoration: none;
+}
+.reves-markdown-reading a.reves-tag:hover {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+/* Embeds, shared by reading mode and Live Preview */
+.reves-embed {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.reves-markdown-reading .reves-embed img {
+  display: block;
+  margin: 0;
+}
+.reves-embed[data-kind='image'] > img {
+  cursor: zoom-in;
+}
+a .reves-embed[data-kind='image'] > img {
+  cursor: pointer;
+}
+.reves-embed video,
+.reves-embed audio,
+.reves-embed iframe {
+  display: block;
+  max-width: 100%;
+}
+.reves-embed video,
+.reves-embed iframe {
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+}
+.reves-embed[data-kind='note'] > .reves-embed-media {
+  border-left: 2px solid var(--accent);
+  padding: 2px 0 2px 14px;
+  white-space: normal;
+}
+.reves-embed-title {
+  font-size: 0.85em;
+}
+.reves-embed-missing {
+  padding: 1px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+  color: var(--fg-muted);
+  font-size: 0.85em;
+}
+.reves-embed-resize {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 16px;
+  height: 16px;
+  border-right: 3px solid var(--accent);
+  border-bottom: 3px solid var(--accent);
+  border-radius: 0 0 5px 0;
+  cursor: nwse-resize;
+  opacity: 0;
+  touch-action: none;
+}
+.reves-embed:hover > .reves-embed-resize,
+.reves-resizing .reves-embed-resize {
+  opacity: 1;
+}
+.reves-resizing iframe {
+  pointer-events: none;
+}
+
+/* Live Preview widgets */
+.cm-rendered {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  white-space: normal;
+}
+.cm-rendered-block {
+  display: block;
+}
+.cm-rendered-edit {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-elevated);
+  color: var(--fg-secondary);
+  font: 10px/16px var(--font-mono);
+  opacity: 0;
+}
+.cm-rendered:hover > .cm-rendered-edit {
+  opacity: 1;
+}
+.cm-md-hr {
+  color: var(--fg-subtle);
+}
+.cm-md-codeblock {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--bg-elevated);
+}
+.reves-math[data-display] {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
 }

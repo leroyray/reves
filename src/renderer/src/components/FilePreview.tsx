@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, FolderOpen, Pin, PinOff } from 'lucide-react'
+import { ExternalLink, FolderOpen, Pin, PinOff, Star } from 'lucide-react'
 import type { FileInfo } from '@shared/types'
 import { formatFileSize, getFileCategory, isSamePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { FileTypeIcon } from './IconHelper'
 import { MarkdownEditorView } from '@/modules/editor/MarkdownEditorView'
+import { BaseView } from '@/modules/base/BaseView'
+import { ImageLightbox } from './ImageLightbox'
 
 interface FilePreviewProps {
   filePath: string
@@ -15,6 +17,11 @@ export function FilePreview({ filePath }: FilePreviewProps): JSX.Element {
   if (lower.endsWith('.md') || lower.endsWith('.markdown')) {
     return <MarkdownEditorView key={filePath} filePath={filePath} />
   }
+  if (lower.endsWith('.base')) return <BaseView key={filePath} filePath={filePath} />
+  return <GenericFilePreview key={filePath} filePath={filePath} />
+}
+
+function GenericFilePreview({ filePath }: FilePreviewProps): JSX.Element {
   const [info, setInfo] = useState<FileInfo | null>(null)
   const [textContent, setTextContent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -24,6 +31,10 @@ export function FilePreview({ filePath }: FilePreviewProps): JSX.Element {
   const revealInExplorer = useAppStore((s) => s.revealInExplorer)
   const togglePinPath = useAppStore((s) => s.togglePinPath)
   const pinnedPaths = useAppStore((s) => s.metadata.pinnedPaths)
+  const toggleFavoritePath = useAppStore((s) => s.toggleFavoritePath)
+  const favoritePaths = useAppStore((s) => s.metadata.favoritePaths)
+  const [enlarged, setEnlarged] = useState(false)
+  const isFavorite = favoritePaths.some((p) => isSamePath(p, filePath))
   const isPinned = pinnedPaths.some((p) => isSamePath(p, filePath))
 
   useEffect(() => {
@@ -93,8 +104,17 @@ export function FilePreview({ filePath }: FilePreviewProps): JSX.Element {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
+            onClick={() => toggleFavoritePath(info.path)}
+            title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+            className="px-2 py-1 rounded text-2xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover flex items-center gap-1 transition-colors"
+          >
+            <Star className={`w-3 h-3 ${isFavorite ? 'text-[#d49a47] fill-[#d49a47]' : ''}`} />
+            <span>Favorite</span>
+          </button>
+          <button
+            type="button"
             onClick={() => togglePinPath(info.path)}
-            title={isPinned ? 'Unpin Favorite' : 'Pin Favorite'}
+            title={isPinned ? 'Unpin from Top of Folder' : 'Pin to Top of Folder'}
             className="px-2 py-1 rounded text-2xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover flex items-center gap-1 transition-colors"
           >
             {isPinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
@@ -123,10 +143,6 @@ export function FilePreview({ filePath }: FilePreviewProps): JSX.Element {
       <div className="flex-1 overflow-auto p-6">
         {(category === 'markdown' || category === 'text') && textContent !== null ? (
           <div className="max-w-3xl mx-auto">
-            <div className="mb-4 px-3 py-2 rounded-md bg-bg-elevated border border-border-subtle text-2xs text-fg-muted">
-              Phase 1 read-only preview. The full Markdown editor with live preview, wiki-links,
-              backlinks, and auto-save will be added in <span className="text-accent font-medium">Phase 2</span>.
-            </div>
             <pre className="selectable whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg-primary">
               {textContent || <span className="text-fg-subtle italic">Empty file</span>}
             </pre>
@@ -136,22 +152,32 @@ export function FilePreview({ filePath }: FilePreviewProps): JSX.Element {
             <img
               src={fileUrl}
               alt={info.name}
-              className="max-w-full max-h-[calc(100%-2.5rem)] object-contain rounded border border-border-subtle"
+              onClick={() => setEnlarged(true)}
+              className="cursor-zoom-in max-w-full max-h-full object-contain rounded border border-border-subtle"
             />
-            <p className="text-2xs text-fg-subtle">
-              Basic preview via local protocol. Full zoom/pan image viewer arrives in Phase 4.
-            </p>
+            {enlarged && (
+              <ImageLightbox
+                image={{ src: fileUrl, alt: info.name }}
+                onClose={() => setEnlarged(false)}
+              />
+            )}
+          </div>
+        ) : category === 'pdf' ? (
+          <iframe src={fileUrl} title={info.name} className="w-full h-full rounded border-0" />
+        ) : category === 'audio' ? (
+          <div className="h-full flex items-center justify-center">
+            <audio controls src={fileUrl} className="w-full max-w-lg" />
+          </div>
+        ) : category === 'video' ? (
+          <div className="h-full flex items-center justify-center">
+            <video controls src={fileUrl} className="max-w-full max-h-full rounded" />
           </div>
         ) : (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
             <FileTypeIcon extension={info.extension} className="w-10 h-10 mb-3" />
             <h3 className="text-sm font-medium text-fg-primary">{info.name}</h3>
             <p className="mt-1.5 text-xs text-fg-muted leading-relaxed">
-              {category === 'pdf'
-                ? 'The built-in PDF reader will be implemented in Phase 4.'
-                : category === 'audio' || category === 'video'
-                  ? 'The built-in media player will be implemented in Phase 5.'
-                  : 'This file format does not have a built-in preview in Phase 1.'}
+              Rêves has no built-in preview for this file format.
             </p>
             <button
               type="button"

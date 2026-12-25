@@ -2,6 +2,9 @@ export const IPC_CHANNELS = {
   // App & Bootstrap
   APP_GET_INITIAL_STATE: 'app:get-initial-state',
   APP_GET_INFO: 'app:get-info',
+  APP_FLUSH_REQUEST: 'app:flush-request',
+  APP_FLUSH_DONE: 'app:flush-done',
+  APP_OPEN_URL: 'app:open-url',
 
   // Window controls
   WINDOW_MINIMIZE: 'window:minimize',
@@ -49,6 +52,7 @@ export const IPC_CHANNELS = {
   // Knowledge Index, Links, Search & Graph (Phase 2)
   INDEX_REBUILD: 'index:rebuild',
   INDEX_LIST_NOTES: 'index:list-notes',
+  INDEX_LIST_FILES: 'index:list-files',
   INDEX_SEARCH: 'index:search',
   INDEX_GET_BACKLINKS: 'index:get-backlinks',
   INDEX_RESOLVE_LINK: 'index:resolve-link',

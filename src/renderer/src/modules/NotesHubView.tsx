@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import { FilePlus, FileText, Hash, Network, Search, X } from 'lucide-react'
 import type { NoteMeta, VaultSearchHit } from '@shared/types'
-import { formatRelativeDate } from '@shared/utils'
+import { formatRelativeDate, NO_TAGS } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 
 export function NotesHubView(): JSX.Element {
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
   const indexRevision = useAppStore((s) => s.indexRevision)
   const pickAndAddWorkspace = useAppStore((s) => s.pickAndAddWorkspace)
-  const createFileInFolder = useAppStore((s) => s.createFileInFolder)
+  const createNote = useAppStore((s) => s.createNote)
+  const tagFilter = useAppStore((s) => s.tagFilter)
   const openFileTab = useAppStore((s) => s.openFileTab)
   const openModule = useAppStore((s) => s.openModule)
 
@@ -28,7 +29,16 @@ export function NotesHubView(): JSX.Element {
     })
   }, [activeWorkspace, indexRevision])
 
+  // A tag bubble was clicked in a note
   useEffect(() => {
+    if (!tagFilter) return
+    setQuery('')
+    setSelectedTag(tagFilter)
+    useAppStore.setState({ tagFilter: null })
+  }, [tagFilter])
+
+  useEffect(() => {
+    if (selectedTag === NO_TAGS) return
     const q = selectedTag ? `#${selectedTag}` : query.trim()
     if (!q) {
       setSearchHits([])
@@ -58,7 +68,10 @@ export function NotesHubView(): JSX.Element {
     )
   }
 
-  const showingSearch = Boolean(query.trim() || selectedTag)
+  const onlyUntagged = selectedTag === NO_TAGS
+  const showingSearch = !onlyUntagged && Boolean(query.trim() || selectedTag)
+  const untagged = notes.filter((n) => n.tags.length === 0)
+  const listedNotes = onlyUntagged ? untagged : notes
 
   return (
     <div className="h-full overflow-y-auto px-8 py-7">
@@ -81,7 +94,7 @@ export function NotesHubView(): JSX.Element {
             </button>
             <button
               type="button"
-              onClick={() => createFileInFolder(activeWorkspace.path)}
+              onClick={() => createNote()}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-accent-fg hover:bg-accent-hover text-xs font-medium transition-colors"
             >
               <FilePlus className="w-3.5 h-3.5" />
@@ -120,6 +133,24 @@ export function NotesHubView(): JSX.Element {
         {/* Tag pills */}
         {tags.length > 0 && (
           <div className="flex items-center gap-1.5 flex-wrap mb-5">
+            {(untagged.length > 0 || onlyUntagged) && (
+              <button
+                type="button"
+                aria-pressed={onlyUntagged}
+                onClick={() => {
+                  setQuery('')
+                  setSelectedTag(onlyUntagged ? null : NO_TAGS)
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs border border-dashed transition-colors ${
+                  onlyUntagged
+                    ? 'bg-accent text-accent-fg border-accent'
+                    : 'bg-bg-elevated border-border-default text-fg-secondary hover:border-border-strong'
+                }`}
+              >
+                <span>No tags</span>
+                <span className="opacity-60">{untagged.length}</span>
+              </button>
+            )}
             {tags.slice(0, 18).map((t) => {
               const active = selectedTag === t.tag
               return (
@@ -171,12 +202,14 @@ export function NotesHubView(): JSX.Element {
           </div>
         ) : (
           <div className="rounded-lg border border-border-subtle divide-y divide-border-subtle bg-bg-rail/40 overflow-hidden">
-            {notes.length === 0 ? (
+            {listedNotes.length === 0 ? (
               <div className="p-8 text-center text-xs text-fg-muted">
-                No Markdown notes in this workspace yet. Click &ldquo;New Note&rdquo; to create one.
+                {onlyUntagged
+                  ? 'Every note has a tag.'
+                  : 'No Markdown notes in this workspace yet. Click “New Note” to create one.'}
               </div>
             ) : (
-              notes.map((note) => (
+              listedNotes.map((note) => (
                 <button
                   key={note.path}
                   type="button"
