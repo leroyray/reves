@@ -1,0 +1,349 @@
+export type ModuleId =
+  | 'home'
+  | 'notes'
+  | 'graph'
+  | 'media'
+  | 'radio'
+  | 'atlas'
+  | 'documents'
+  | 'settings'
+
+export type ThemeMode = 'dark' | 'light' | 'system'
+
+export type SortField = 'name' | 'modified' | 'size' | 'type'
+export type SortOrder = 'asc' | 'desc'
+
+export type DeleteMode = 'trash' | 'permanent'
+
+export type EditorViewMode = 'live' | 'source' | 'reading'
+
+export interface NoteMeta {
+  path: string
+  relativePath: string
+  name: string
+  stem: string
+  folder: string
+  tags: string[]
+  frontmatter: Record<string, unknown>
+  outgoingLinks: string[]
+  headings: string[]
+  wordCount: number
+  size: number
+  modifiedAt: number
+}
+
+export interface BacklinkEntry {
+  sourcePath: string
+  sourceName: string
+  sourceRelativePath: string
+  line: number
+  snippet: string
+}
+
+export interface VaultSearchHit {
+  path: string
+  relativePath: string
+  name: string
+  stem: string
+  folder: string
+  tags: string[]
+  score: number
+  snippet: string
+}
+
+export interface GraphNode {
+  id: string
+  label: string
+  path?: string
+  folder: string
+  extension: string
+  tags: string[]
+  resolved: boolean
+  degree: number
+  size: number
+}
+
+export interface GraphEdge {
+  source: string
+  target: string
+}
+
+export interface GraphData {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  folders: string[]
+  tags: string[]
+  extensions: string[]
+}
+
+export interface Workspace {
+  id: string
+  name: string
+  path: string
+  createdAt: number
+  lastOpenedAt: number
+}
+
+export interface FileNode {
+  name: string
+  path: string
+  relativePath: string
+  isDirectory: boolean
+  extension: string
+  size: number
+  modifiedAt: number
+  children?: FileNode[]
+}
+
+export interface SearchResult {
+  name: string
+  path: string
+  relativePath: string
+  isDirectory: boolean
+  extension: string
+  modifiedAt: number
+}
+
+export interface FileInfo {
+  name: string
+  path: string
+  relativePath: string
+  isDirectory: boolean
+  extension: string
+  size: number
+  createdAt: number
+  modifiedAt: number
+}
+
+export interface TabItem {
+  id: string
+  kind: 'module' | 'file'
+  title: string
+  moduleId?: ModuleId
+  filePath?: string
+  pinned?: boolean
+}
+
+export interface LeafPane {
+  type: 'leaf'
+  id: string
+  tabs: TabItem[]
+  activeTabId: string | null
+}
+
+export interface SplitPane {
+  type: 'split'
+  id: string
+  direction: 'horizontal' | 'vertical'
+  children: LayoutNode[]
+}
+
+export type LayoutNode = LeafPane | SplitPane
+
+export interface WorkspaceMetadata {
+  pinnedPaths: string[]
+  favoritePaths: string[]
+  recentPaths: string[]
+  expandedFolders: string[]
+  layout: LayoutNode
+  activePaneId: string
+  updatedAt: number
+}
+
+export interface AppSettings {
+  theme: ThemeMode
+  accentColor: string
+  fontUi: string
+  fontMono: string
+  fontSize: number
+  showHiddenFiles: boolean
+  showFileExtensions: boolean
+  hideMarkdownExtension: boolean
+  deleteMode: DeleteMode
+  defaultWorkspaceId: string | null
+  defaultNewNoteFolder: string
+  sidebarOpen: boolean
+  sidebarWidth: number
+  sortBy: SortField
+  sortOrder: SortOrder
+  customCssEnabled: boolean
+  enabledSnippets: string[]
+  confirmOnRename: boolean
+  bulkMoveConfirmThreshold: number
+  editorDefaultMode: EditorViewMode
+  autoSave: boolean
+  autoSaveDelayMs: number
+  editorLineNumbers: boolean
+  spellcheckEnabled: boolean
+  spellcheckLanguages: string[]
+}
+
+export interface AppConfig {
+  workspaces: Workspace[]
+  activeWorkspaceId: string | null
+  settings: AppSettings
+}
+
+export interface CssSnippet {
+  name: string
+  fileName: string
+  path: string
+  content: string
+}
+
+export interface FsChangeEvent {
+  event: 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'
+  path: string
+  workspacePath: string
+}
+
+export interface OperationResult<T = void> {
+  ok: boolean
+  data?: T
+  error?: string
+  cancelled?: boolean
+}
+
+export interface InitialAppState {
+  config: AppConfig
+  activeWorkspace: Workspace | null
+  metadata: WorkspaceMetadata | null
+  snippets: CssSnippet[]
+  userDataPath: string
+  appVersion: string
+  platform: NodeJS.Platform
+}
+
+export interface ModuleDefinition {
+  id: ModuleId
+  label: string
+  description: string
+  phase: number
+  shortcut?: string
+}
+
+export const MODULES: ModuleDefinition[] = [
+  {
+    id: 'home',
+    label: 'Home',
+    description: 'Central dashboard with search, calendar, clock, and weather.',
+    phase: 3,
+    shortcut: 'Ctrl+1'
+  },
+  {
+    id: 'notes',
+    label: 'Notes',
+    description: 'Markdown editor with live preview, wiki-links, frontmatter, and backlinks.',
+    phase: 2,
+    shortcut: 'Ctrl+2'
+  },
+  {
+    id: 'graph',
+    label: 'Graph View',
+    description: 'Interactive 2D & optional 3D graph visualizing connections between notes.',
+    phase: 2,
+    shortcut: 'Ctrl+3'
+  },
+  {
+    id: 'media',
+    label: 'Media Library',
+    description: 'Local audio and video player with playlists, metadata, and subtitles.',
+    phase: 5,
+    shortcut: 'Ctrl+4'
+  },
+  {
+    id: 'radio',
+    label: 'Radio',
+    description: 'Internet radio streaming with categories, search, and local favorites.',
+    phase: 5,
+    shortcut: 'Ctrl+5'
+  },
+  {
+    id: 'atlas',
+    label: 'Atlas',
+    description: 'Interactive 3D globe with country info, geographic search, and bookmarks.',
+    phase: 6,
+    shortcut: 'Ctrl+6'
+  },
+  {
+    id: 'documents',
+    label: 'Documents',
+    description: 'Native PDF reader, image viewer, and Markdown-to-PDF export.',
+    phase: 4,
+    shortcut: 'Ctrl+7'
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    description: 'Customize appearance, workspaces, safety rules, and CSS snippets.',
+    phase: 1,
+    shortcut: 'Ctrl+,'
+  }
+]
+
+export const ACCENT_PRESETS = [
+  { name: 'Indigo', value: '#7c8cf5' },
+  { name: 'Slate Blue', value: '#5b8def' },
+  { name: 'Violet', value: '#9b7cf5' },
+  { name: 'Teal', value: '#3ea89e' },
+  { name: 'Sage', value: '#5ea878' },
+  { name: 'Amber', value: '#d49a47' },
+  { name: 'Rose', value: '#d66f80' },
+  { name: 'Graphite', value: '#8d96a5' }
+]
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
+  accentColor: '#7c8cf5',
+  fontUi: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
+  fontMono: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+  fontSize: 13,
+  showHiddenFiles: false,
+  showFileExtensions: true,
+  hideMarkdownExtension: true,
+  deleteMode: 'trash',
+  defaultWorkspaceId: null,
+  defaultNewNoteFolder: '',
+  sidebarOpen: true,
+  sidebarWidth: 268,
+  sortBy: 'name',
+  sortOrder: 'asc',
+  customCssEnabled: true,
+  enabledSnippets: [],
+  confirmOnRename: true,
+  bulkMoveConfirmThreshold: 5,
+  editorDefaultMode: 'reading',
+  autoSave: true,
+  autoSaveDelayMs: 900,
+  editorLineNumbers: false,
+  spellcheckEnabled: true,
+  spellcheckLanguages: ['en-US', 'fr']
+}
+
+export function createDefaultLayout(): LayoutNode {
+  return {
+    type: 'leaf',
+    id: 'pane-root',
+    tabs: [
+      {
+        id: 'tab-home',
+        kind: 'module',
+        title: 'Home',
+        moduleId: 'home'
+      }
+    ],
+    activeTabId: 'tab-home'
+  }
+}
+
+export function createDefaultMetadata(): WorkspaceMetadata {
+  return {
+    pinnedPaths: [],
+    favoritePaths: [],
+    recentPaths: [],
+    expandedFolders: [],
+    layout: createDefaultLayout(),
+    activePaneId: 'pane-root',
+    updatedAt: Date.now()
+  }
+}

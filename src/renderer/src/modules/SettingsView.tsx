@@ -1,0 +1,556 @@
+import { useState } from 'react'
+import {
+  FolderOpen,
+  FolderRoot,
+  Palette,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  Sliders,
+  Sparkles,
+  Trash2
+} from 'lucide-react'
+import { ACCENT_PRESETS, type ThemeMode } from '@shared/types'
+import { useAppStore } from '@/store/useAppStore'
+
+type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'snippets' | 'about'
+
+const FONT_UI_OPTIONS = [
+  { label: 'Inter / System Sans', value: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" },
+  { label: 'Segoe UI', value: "'Segoe UI', system-ui, sans-serif" },
+  { label: 'System Default', value: 'system-ui, -apple-system, sans-serif' },
+  { label: 'Georgia Serif', value: "Georgia, 'Times New Roman', serif" }
+]
+
+const FONT_MONO_OPTIONS = [
+  { label: 'JetBrains Mono / Cascadia', value: "'JetBrains Mono', 'Cascadia Code', Consolas, monospace" },
+  { label: 'Cascadia Code', value: "'Cascadia Code', Consolas, monospace" },
+  { label: 'Consolas', value: 'Consolas, monospace' },
+  { label: 'System Monospace', value: 'ui-monospace, monospace' }
+]
+
+export function SettingsView(): JSX.Element {
+  const [section, setSection] = useState<SettingsSection>('appearance')
+
+  const settings = useAppStore((s) => s.config.settings)
+  const workspaces = useAppStore((s) => s.config.workspaces)
+  const activeWorkspace = useAppStore((s) => s.activeWorkspace)
+  const snippets = useAppStore((s) => s.snippets)
+  const userDataPath = useAppStore((s) => s.userDataPath)
+  const appVersion = useAppStore((s) => s.appVersion)
+
+  const updateSettings = useAppStore((s) => s.updateSettings)
+  const resetSettings = useAppStore((s) => s.resetSettings)
+  const pickAndAddWorkspace = useAppStore((s) => s.pickAndAddWorkspace)
+  const openWorkspace = useAppStore((s) => s.openWorkspace)
+  const removeWorkspace = useAppStore((s) => s.removeWorkspace)
+  const refreshSnippets = useAppStore((s) => s.refreshSnippets)
+  const openSnippetsFolder = useAppStore((s) => s.openSnippetsFolder)
+  const createSnippet = useAppStore((s) => s.createSnippet)
+  const toggleSnippet = useAppStore((s) => s.toggleSnippet)
+  const prompt = useAppStore((s) => s.prompt)
+
+  const navItems: { id: SettingsSection; label: string; icon: JSX.Element }[] = [
+    { id: 'appearance', label: 'Appearance', icon: <Palette className="w-3.5 h-3.5" /> },
+    { id: 'workspaces', label: 'Workspaces', icon: <FolderRoot className="w-3.5 h-3.5" /> },
+    { id: 'files', label: 'Files & Safety', icon: <Shield className="w-3.5 h-3.5" /> },
+    { id: 'snippets', label: 'CSS Snippets', icon: <Sparkles className="w-3.5 h-3.5" /> },
+    { id: 'about', label: 'About & Reset', icon: <Sliders className="w-3.5 h-3.5" /> }
+  ]
+
+  return (
+    <div className="h-full flex overflow-hidden bg-bg-surface">
+      {/* Settings sub-nav */}
+      <aside className="w-48 shrink-0 border-r border-border-subtle bg-bg-rail/40 p-3 flex flex-col gap-0.5">
+        <div className="px-2.5 pb-2 text-xs font-semibold text-fg-primary">Settings</div>
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setSection(item.id)}
+            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-left transition-colors ${
+              section === item.id
+                ? 'bg-accent-soft text-accent font-medium'
+                : 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
+            }`}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </aside>
+
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto px-8 py-6">
+        <div className="max-w-2xl space-y-6">
+          {section === 'appearance' && (
+            <>
+              <Header title="Appearance" description="Customize the look, theme, accent color, and typography of Rêves." />
+
+              <SettingRow label="Theme" description="Choose dark mode (default), light mode, or follow your OS.">
+                <div className="flex rounded-md border border-border-default overflow-hidden bg-bg-input">
+                  {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => updateSettings({ theme: mode })}
+                      className={`px-3 py-1.5 text-xs capitalize transition-colors ${
+                        settings.theme === mode
+                          ? 'bg-accent text-accent-fg font-medium'
+                          : 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </SettingRow>
+
+              <SettingRow label="Accent Color" description="Applied sparingly to active indicators, focus rings, and links.">
+                <div className="flex items-center gap-2 flex-wrap justify-end">
+                  {ACCENT_PRESETS.map((preset) => {
+                    const active = settings.accentColor.toLowerCase() === preset.value.toLowerCase()
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        title={preset.name}
+                        onClick={() => updateSettings({ accentColor: preset.value })}
+                        style={{ backgroundColor: preset.value }}
+                        className={`w-6 h-6 rounded-full transition-transform ${
+                          active ? 'ring-2 ring-offset-2 ring-offset-bg-surface ring-fg-primary scale-110' : 'hover:scale-105'
+                        }`}
+                      />
+                    )
+                  })}
+                  <input
+                    type="color"
+                    title="Custom accent color"
+                    value={settings.accentColor}
+                    onChange={(e) => updateSettings({ accentColor: e.target.value })}
+                    className="w-6 h-6 rounded border border-border-default bg-transparent cursor-pointer"
+                  />
+                </div>
+              </SettingRow>
+
+              <SettingRow label="Interface Font" description="Font family used across menus, navigation, and panels.">
+                <select
+                  value={settings.fontUi}
+                  onChange={(e) => updateSettings({ fontUi: e.target.value })}
+                  className="px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  {FONT_UI_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Monospace Font" description="Used for source preview, paths, and code blocks.">
+                <select
+                  value={settings.fontMono}
+                  onChange={(e) => updateSettings({ fontMono: e.target.value })}
+                  className="px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  {FONT_MONO_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Interface Font Size" description={`Current base size: ${settings.fontSize}px`}>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={11}
+                    max={18}
+                    step={1}
+                    value={settings.fontSize}
+                    onChange={(e) => updateSettings({ fontSize: Number(e.target.value) })}
+                    className="w-32 accent-[var(--accent)]"
+                  />
+                  <span className="text-xs font-mono text-fg-secondary w-9 text-right">
+                    {settings.fontSize}px
+                  </span>
+                </div>
+              </SettingRow>
+            </>
+          )}
+
+          {section === 'workspaces' && (
+            <>
+              <Header
+                title="Workspaces"
+                description="Manage local folders registered in Rêves. Removing a workspace never deletes your files."
+              />
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={pickAndAddWorkspace}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-accent-fg hover:bg-accent-hover text-xs font-medium transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Workspace Folder</span>
+                </button>
+              </div>
+
+              {workspaces.length === 0 ? (
+                <div className="p-6 rounded-lg border border-border-subtle bg-bg-rail/40 text-center text-xs text-fg-muted">
+                  No workspaces registered yet. Click &ldquo;Add Workspace Folder&rdquo; to select a local folder.
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border-subtle divide-y divide-border-subtle bg-bg-rail/40 overflow-hidden">
+                  {workspaces.map((ws) => {
+                    const isActive = ws.id === activeWorkspace?.id
+                    const isDefault = ws.id === settings.defaultWorkspaceId
+                    return (
+                      <div key={ws.id} className="p-4 flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-semibold text-fg-primary truncate">
+                              {ws.name}
+                            </span>
+                            {isActive && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-accent-soft text-accent">
+                                Active
+                              </span>
+                            )}
+                            {isDefault && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] bg-bg-active text-fg-secondary">
+                                Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 text-2xs text-fg-subtle truncate selectable">
+                            {ws.path}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => updateSettings({ defaultWorkspaceId: ws.id })}
+                              className="px-2 py-1 rounded text-2xs border border-border-default text-fg-secondary hover:text-fg-primary hover:bg-bg-hover"
+                            >
+                              Set Default
+                            </button>
+                          )}
+                          {!isActive && (
+                            <button
+                              type="button"
+                              onClick={() => openWorkspace(ws.id)}
+                              className="px-2 py-1 rounded text-2xs border border-border-default text-fg-primary hover:border-accent"
+                            >
+                              Open
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            title="Remove from list"
+                            onClick={() => removeWorkspace(ws.id)}
+                            className="p-1.5 rounded text-fg-muted hover:text-status-danger hover:bg-status-dangerSoft transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+
+              <p className="text-2xs text-fg-subtle leading-relaxed">
+                Each workspace stores its layout, favorites, recents, and CSS snippets inside a{' '}
+                <code className="px-1 py-0.5 rounded bg-bg-elevated text-fg-secondary">.reves/</code>{' '}
+                subfolder. Your documents remain plain native files in their original locations.
+              </p>
+            </>
+          )}
+
+          {section === 'files' && (
+            <>
+              <Header
+                title="Files & Safety"
+                description="Control file explorer display and confirmation safeguards for destructive actions."
+              />
+
+              <SettingRow
+                label="Deletion Behavior"
+                description="Move deleted files and folders to the Windows Recycle Bin instead of permanently erasing them."
+              >
+                <select
+                  value={settings.deleteMode}
+                  onChange={(e) =>
+                    updateSettings({ deleteMode: e.target.value as 'trash' | 'permanent' })
+                  }
+                  className="px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="trash">Move to Recycle Bin (Safe)</option>
+                  <option value="permanent">Permanent Delete</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow
+                label="Confirm Before Renaming"
+                description="Show a confirmation dialog before renaming files or folders on disk."
+              >
+                <Toggle
+                  checked={settings.confirmOnRename}
+                  onChange={(checked) => updateSettings({ confirmOnRename: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Bulk Move Confirmation Threshold"
+                description="Ask for confirmation when moving a folder containing at least this many items."
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={settings.bulkMoveConfirmThreshold}
+                  onChange={(e) =>
+                    updateSettings({
+                      bulkMoveConfirmThreshold: Math.max(1, Math.min(100, Number(e.target.value) || 1))
+                    })
+                  }
+                  className="w-20 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary text-right focus:border-accent focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Show Hidden Files & Folders"
+                description="Display dotfiles (including .reves and .git) in the file explorer."
+              >
+                <Toggle
+                  checked={settings.showHiddenFiles}
+                  onChange={(checked) => updateSettings({ showHiddenFiles: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Show File Extensions"
+                description="Display extensions like .md, .pdf, and .png in the sidebar tree."
+              >
+                <Toggle
+                  checked={settings.showFileExtensions}
+                  onChange={(checked) => updateSettings({ showFileExtensions: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Default Markdown View Mode"
+                description="Choose which mode opens by default when clicking a Markdown note."
+              >
+                <select
+                  value={settings.editorDefaultMode}
+                  onChange={(e) =>
+                    updateSettings({
+                      editorDefaultMode: e.target.value as 'live' | 'source' | 'reading'
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="live">Live Preview</option>
+                  <option value="source">Source Mode</option>
+                  <option value="reading">Reading Mode</option>
+                </select>
+              </SettingRow>
+
+              <SettingRow
+                label="Auto-Save Notes"
+                description="Automatically save changes to disk shortly after you pause typing."
+              >
+                <Toggle
+                  checked={settings.autoSave}
+                  onChange={(checked) => updateSettings({ autoSave: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Show Editor Line Numbers"
+                description="Display line numbers in the Markdown editor gutter."
+              >
+                <Toggle
+                  checked={settings.editorLineNumbers}
+                  onChange={(checked) => updateSettings({ editorLineNumbers: checked })}
+                />
+              </SettingRow>
+            </>
+          )}
+
+          {section === 'snippets' && (
+            <>
+              <Header
+                title="CSS Snippets"
+                description={`Add custom .css files in ${activeWorkspace ? `${activeWorkspace.name}/.reves/snippets` : 'the global snippets folder'} to restyle Rêves without touching source code.`}
+              />
+
+              <SettingRow
+                label="Enable Custom CSS Snippets"
+                description="Master toggle for applying enabled snippets."
+              >
+                <Toggle
+                  checked={settings.customCssEnabled}
+                  onChange={(checked) => updateSettings({ customCssEnabled: checked })}
+                />
+              </SettingRow>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const name = await prompt({
+                      title: 'New CSS Snippet',
+                      placeholder: 'compact-sidebar',
+                      confirmLabel: 'Create'
+                    })
+                    if (name) await createSnippet(name)
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-accent text-accent-fg hover:bg-accent-hover text-xs font-medium transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Snippet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openSnippetsFolder}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover transition-colors"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Open Snippets Folder</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={refreshSnippets}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Reload</span>
+                </button>
+              </div>
+
+              {snippets.length === 0 ? (
+                <div className="p-6 rounded-lg border border-border-subtle bg-bg-rail/40 text-center text-xs text-fg-muted">
+                  No CSS snippets found yet.
+                </div>
+              ) : (
+                <div className="rounded-lg border border-border-subtle divide-y divide-border-subtle bg-bg-rail/40">
+                  {snippets.map((snippet) => {
+                    const enabled = settings.enabledSnippets.includes(snippet.fileName)
+                    return (
+                      <div key={snippet.fileName} className="px-4 py-3 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-fg-primary">{snippet.name}</div>
+                          <div className="text-2xs text-fg-subtle truncate">{snippet.fileName}</div>
+                        </div>
+                        <Toggle
+                          checked={enabled}
+                          onChange={() => toggleSnippet(snippet.fileName)}
+                        />
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {section === 'about' && (
+            <>
+              <Header
+                title="About Rêves"
+                description="Local-first personal knowledge, media, document, and atlas workspace."
+              />
+
+              <div className="rounded-lg border border-border-subtle divide-y divide-border-subtle bg-bg-rail/40 text-xs">
+                <div className="px-4 py-3 flex justify-between gap-4">
+                  <span className="text-fg-muted">Version</span>
+                  <span className="font-mono text-fg-primary">{appVersion} (Phase 1)</span>
+                </div>
+                <div className="px-4 py-3 flex justify-between gap-4">
+                  <span className="text-fg-muted">App Data Path</span>
+                  <span className="font-mono text-2xs text-fg-secondary selectable truncate max-w-sm">
+                    {userDataPath}
+                  </span>
+                </div>
+                <div className="px-4 py-3 flex justify-between gap-4">
+                  <span className="text-fg-muted">Active Workspace</span>
+                  <span className="font-mono text-2xs text-fg-secondary selectable truncate max-w-sm">
+                    {activeWorkspace?.path ?? 'None'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={resetSettings}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-status-danger/40 text-status-danger hover:bg-status-dangerSoft text-xs font-medium transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset Settings to Defaults</span>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Header({ title, description }: { title: string; description: string }): JSX.Element {
+  return (
+    <div className="border-b border-border-subtle pb-4">
+      <h2 className="text-base font-semibold text-fg-primary">{title}</h2>
+      <p className="mt-1 text-xs text-fg-muted leading-relaxed">{description}</p>
+    </div>
+  )
+}
+
+function SettingRow({
+  label,
+  description,
+  children
+}: {
+  label: string
+  description: string
+  children: JSX.Element
+}): JSX.Element {
+  return (
+    <div className="flex items-center justify-between gap-6 py-2 border-b border-border-subtle/70">
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-fg-primary">{label}</div>
+        <div className="mt-0.5 text-2xs text-fg-muted leading-relaxed">{description}</div>
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  )
+}
+
+function Toggle({ checked, onChange }: { checked: boolean; onChange: (val: boolean) => void }): JSX.Element {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative w-9 h-5 rounded-full transition-colors ${
+        checked ? 'bg-accent' : 'bg-bg-active border border-border-default'
+      }`}
+    >
+      <span
+        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+          checked ? 'translate-x-4' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  )
+}

@@ -1,0 +1,61 @@
+export const IPC_CHANNELS = {
+  // App & Bootstrap
+  APP_GET_INITIAL_STATE: 'app:get-initial-state',
+  APP_GET_INFO: 'app:get-info',
+
+  // Window controls
+  WINDOW_MINIMIZE: 'window:minimize',
+  WINDOW_MAXIMIZE: 'window:maximize',
+  WINDOW_CLOSE: 'window:close',
+  WINDOW_IS_MAXIMIZED: 'window:is-maximized',
+  WINDOW_MAXIMIZED_CHANGED: 'window:maximized-changed',
+
+  // Workspaces
+  WORKSPACE_PICK_FOLDER: 'workspace:pick-folder',
+  WORKSPACE_ADD: 'workspace:add',
+  WORKSPACE_OPEN: 'workspace:open',
+  WORKSPACE_REMOVE: 'workspace:remove',
+  WORKSPACE_RENAME: 'workspace:rename',
+  WORKSPACE_GET_METADATA: 'workspace:get-metadata',
+  WORKSPACE_SAVE_METADATA: 'workspace:save-metadata',
+
+  // Settings
+  SETTINGS_UPDATE: 'settings:update',
+  SETTINGS_RESET: 'settings:reset',
+
+  // Filesystem
+  FS_READ_DIR: 'fs:read-dir',
+  FS_READ_FILE_TEXT: 'fs:read-file-text',
+  FS_WRITE_FILE_TEXT: 'fs:write-file-text',
+  FS_CREATE_FILE: 'fs:create-file',
+  FS_CREATE_FOLDER: 'fs:create-folder',
+  FS_RENAME: 'fs:rename',
+  FS_DELETE: 'fs:delete',
+  FS_MOVE: 'fs:move',
+  FS_COPY: 'fs:copy',
+  FS_EXISTS: 'fs:exists',
+  FS_GET_INFO: 'fs:get-info',
+  FS_SEARCH: 'fs:search',
+  FS_OPEN_EXTERNAL: 'fs:open-external',
+  FS_REVEAL_IN_EXPLORER: 'fs:reveal-in-explorer',
+  FS_COUNT_ITEMS: 'fs:count-items',
+  FS_CHANGED: 'fs:changed',
+
+  // CSS Snippets
+  SNIPPETS_LIST: 'snippets:list',
+  SNIPPETS_OPEN_FOLDER: 'snippets:open-folder',
+  SNIPPETS_CREATE: 'snippets:create',
+
+  // Knowledge Index, Links, Search & Graph (Phase 2)
+  INDEX_REBUILD: 'index:rebuild',
+  INDEX_LIST_NOTES: 'index:list-notes',
+  INDEX_SEARCH: 'index:search',
+  INDEX_GET_BACKLINKS: 'index:get-backlinks',
+  INDEX_RESOLVE_LINK: 'index:resolve-link',
+  INDEX_GET_GRAPH: 'index:get-graph',
+  INDEX_LIST_TAGS: 'index:list-tags',
+  INDEX_LIST_FOLDERS: 'index:list-folders',
+  INDEX_UPDATE_LINKS_ON_RENAME: 'index:update-links-on-rename',
+  INDEX_ATTACH_FILE: 'index:attach-file',
+  INDEX_UPDATED: 'index:updated'
+} as const

@@ -1,0 +1,211 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { IPC_CHANNELS } from '@shared/channels'
+import type {
+  AppConfig,
+  AppSettings,
+  BacklinkEntry,
+  CssSnippet,
+  DeleteMode,
+  FileInfo,
+  FileNode,
+  FsChangeEvent,
+  GraphData,
+  InitialAppState,
+  NoteMeta,
+  OperationResult,
+  SearchResult,
+  VaultSearchHit,
+  Workspace,
+  WorkspaceMetadata
+} from '@shared/types'
+
+export interface WorkspaceTransitionPayload {
+  workspace: Workspace
+  metadata: WorkspaceMetadata
+  snippets: CssSnippet[]
+  config: AppConfig
+}
+
+export interface WorkspaceRemovedPayload {
+  config: AppConfig
+  activeWorkspace: Workspace | null
+  metadata: WorkspaceMetadata | null
+  snippets: CssSnippet[]
+}
+
+export interface RevesAPI {
+  app: {
+    getInitialState: () => Promise<InitialAppState>
+    getInfo: () => Promise<{ version: string; userDataPath: string; platform: NodeJS.Platform }>
+  }
+  window: {
+    minimize: () => Promise<void>
+    maximize: () => Promise<void>
+    close: () => Promise<void>
+    isMaximized: () => Promise<boolean>
+    onMaximizedChange: (cb: (isMaximized: boolean) => void) => () => void
+  }
+  workspace: {
+    pickFolder: () => Promise<OperationResult<string>>
+    add: (folderPath: string, name?: string) => Promise<OperationResult<WorkspaceTransitionPayload>>
+    open: (workspaceId: string) => Promise<OperationResult<WorkspaceTransitionPayload>>
+    remove: (workspaceId: string) => Promise<OperationResult<WorkspaceRemovedPayload>>
+    rename: (workspaceId: string, name: string) => Promise<OperationResult<AppConfig>>
+    getMetadata: (workspacePath: string) => Promise<OperationResult<WorkspaceMetadata>>
+    saveMetadata: (
+      workspacePath: string,
+      metadata: WorkspaceMetadata
+    ) => Promise<OperationResult<void>>
+  }
+  settings: {
+    update: (patch: Partial<AppSettings>) => Promise<OperationResult<AppSettings>>
+    reset: () => Promise<OperationResult<AppSettings>>
+  }
+  fs: {
+    readDir: (dirPath: string, showHidden?: boolean) => Promise<OperationResult<FileNode[]>>
+    readFileText: (filePath: string) => Promise<OperationResult<string>>
+    writeFileText: (
+      filePath: string,
+      content: string,
+      overwrite?: boolean
+    ) => Promise<OperationResult<void>>
+    createFile: (
+      parentDir: string,
+      name: string,
+      initialContent?: string
+    ) => Promise<OperationResult<FileInfo>>
+    createFolder: (parentDir: string, name: string) => Promise<OperationResult<FileInfo>>
+    rename: (targetPath: string, newName: string) => Promise<OperationResult<FileInfo>>
+    delete: (targetPath: string, mode?: DeleteMode) => Promise<OperationResult<void>>
+    move: (
+      sourcePath: string,
+      targetDir: string,
+      overwrite?: boolean
+    ) => Promise<OperationResult<FileInfo>>
+    copy: (sourcePath: string, targetDir: string) => Promise<OperationResult<FileInfo>>
+    exists: (targetPath: string) => Promise<OperationResult<boolean>>
+    getInfo: (targetPath: string) => Promise<OperationResult<FileInfo>>
+    countItems: (targetPath: string) => Promise<OperationResult<number>>
+    search: (
+      dirPath: string,
+      query: string,
+      showHidden?: boolean
+    ) => Promise<OperationResult<SearchResult[]>>
+    openExternal: (targetPath: string) => Promise<OperationResult<void>>
+    revealInExplorer: (targetPath: string) => Promise<OperationResult<void>>
+    onChange: (cb: (event: FsChangeEvent) => void) => () => void
+  }
+  snippets: {
+    list: () => Promise<OperationResult<CssSnippet[]>>
+    openFolder: () => Promise<OperationResult<string>>
+    create: (name: string) => Promise<OperationResult<CssSnippet>>
+  }
+  index: {
+    rebuild: () => Promise<OperationResult<void>>
+    listNotes: () => Promise<OperationResult<NoteMeta[]>>
+    search: (query: string, limit?: number) => Promise<OperationResult<VaultSearchHit[]>>
+    getBacklinks: (filePath: string) => Promise<OperationResult<BacklinkEntry[]>>
+    resolveLink: (rawTarget: string, fromFilePath?: string) => Promise<OperationResult<string | null>>
+    getGraph: () => Promise<OperationResult<GraphData>>
+    listTags: () => Promise<OperationResult<{ tag: string; count: number }[]>>
+    listFolders: () => Promise<OperationResult<string[]>>
+    updateLinksOnRename: (oldPath: string, newPath: string) => Promise<OperationResult<number>>
+    attachFile: (
+      notePath: string,
+      fileName: string,
+      bytes: Uint8Array
+    ) => Promise<OperationResult<string>>
+    onUpdated: (cb: () => void) => () => void
+  }
+}
+
+const api: RevesAPI = {
+  app: {
+    getInitialState: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INITIAL_STATE),
+    getInfo: () => ipcRenderer.invoke(IPC_CHANNELS.APP_GET_INFO)
+  },
+  window: {
+    minimize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
+    maximize: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE),
+    close: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
+    isMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+    onMaximizedChange: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, val: boolean): void => cb(val)
+      ipcRenderer.on(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.WINDOW_MAXIMIZED_CHANGED, listener)
+    }
+  },
+  workspace: {
+    pickFolder: () => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_PICK_FOLDER),
+    add: (folderPath, name) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_ADD, folderPath, name),
+    open: (workspaceId) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_OPEN, workspaceId),
+    remove: (workspaceId) => ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_REMOVE, workspaceId),
+    rename: (workspaceId, name) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_RENAME, workspaceId, name),
+    getMetadata: (workspacePath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_GET_METADATA, workspacePath),
+    saveMetadata: (workspacePath, metadata) =>
+      ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SAVE_METADATA, workspacePath, metadata)
+  },
+  settings: {
+    update: (patch) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
+    reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET)
+  },
+  fs: {
+    readDir: (dirPath, showHidden) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_READ_DIR, dirPath, showHidden),
+    readFileText: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FS_READ_FILE_TEXT, filePath),
+    writeFileText: (filePath, content, overwrite) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_WRITE_FILE_TEXT, filePath, content, overwrite),
+    createFile: (parentDir, name, initialContent) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_CREATE_FILE, parentDir, name, initialContent),
+    createFolder: (parentDir, name) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_CREATE_FOLDER, parentDir, name),
+    rename: (targetPath, newName) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_RENAME, targetPath, newName),
+    delete: (targetPath, mode) => ipcRenderer.invoke(IPC_CHANNELS.FS_DELETE, targetPath, mode),
+    move: (sourcePath, targetDir, overwrite) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_MOVE, sourcePath, targetDir, overwrite),
+    copy: (sourcePath, targetDir) => ipcRenderer.invoke(IPC_CHANNELS.FS_COPY, sourcePath, targetDir),
+    exists: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FS_EXISTS, targetPath),
+    getInfo: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FS_GET_INFO, targetPath),
+    countItems: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FS_COUNT_ITEMS, targetPath),
+    search: (dirPath, query, showHidden) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_SEARCH, dirPath, query, showHidden),
+    openExternal: (targetPath) => ipcRenderer.invoke(IPC_CHANNELS.FS_OPEN_EXTERNAL, targetPath),
+    revealInExplorer: (targetPath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_REVEAL_IN_EXPLORER, targetPath),
+    onChange: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: FsChangeEvent): void => cb(event)
+      ipcRenderer.on(IPC_CHANNELS.FS_CHANGED, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.FS_CHANGED, listener)
+    }
+  },
+  snippets: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.SNIPPETS_LIST),
+    openFolder: () => ipcRenderer.invoke(IPC_CHANNELS.SNIPPETS_OPEN_FOLDER),
+    create: (name) => ipcRenderer.invoke(IPC_CHANNELS.SNIPPETS_CREATE, name)
+  },
+  index: {
+    rebuild: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_REBUILD),
+    listNotes: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_NOTES),
+    search: (query, limit) => ipcRenderer.invoke(IPC_CHANNELS.INDEX_SEARCH, query, limit),
+    getBacklinks: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.INDEX_GET_BACKLINKS, filePath),
+    resolveLink: (rawTarget, fromFilePath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.INDEX_RESOLVE_LINK, rawTarget, fromFilePath),
+    getGraph: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_GET_GRAPH),
+    listTags: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_TAGS),
+    listFolders: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_FOLDERS),
+    updateLinksOnRename: (oldPath, newPath) =>
+      ipcRenderer.invoke(IPC_CHANNELS.INDEX_UPDATE_LINKS_ON_RENAME, oldPath, newPath),
+    attachFile: (notePath, fileName, bytes) =>
+      ipcRenderer.invoke(IPC_CHANNELS.INDEX_ATTACH_FILE, notePath, fileName, bytes),
+    onUpdated: (cb) => {
+      const listener = (): void => cb()
+      ipcRenderer.on(IPC_CHANNELS.INDEX_UPDATED, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.INDEX_UPDATED, listener)
+    }
+  }
+}
+
+contextBridge.exposeInMainWorld('reves', api)
