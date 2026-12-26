@@ -55,8 +55,7 @@
 [data-cyberpunk] [class~='border-border-subtle/70'] { border-color: var(--border-subtle); }
 
 [data-cyberpunk] aside .text-accent { color: var(--cy-text); }
-[data-cyberpunk] .cy-branch { flex: none; min-width: 21px; font: 11px/1 var(--font-mono); letter-spacing: -0.5px; color: var(--fg-subtle); white-space: pre; }
-[data-cyberpunk] .cy-prompt, [data-cyberpunk] .hm-search::before { color: var(--accent); font-family: var(--font-mono); }
+[data-cyberpunk] .hm-search::before { color: var(--accent); }
 
 /* Filtered pictures */
 [data-cyberpunk] .cy-pic { display: block; position: relative; overflow: hidden; }
@@ -67,8 +66,6 @@
 [data-cyberpunk] .cy-koi { display: block; width: 100%; height: 100%; }
 [data-cyberpunk] .is-koi { cursor: default; }
 
-/* Text of notes stays in the reading font */
-[data-cyberpunk] :is(.reves-markdown-reading, .reves-cm-host .cm-editor) { font-family: var(--font-reading); }
 /* Headings look exactly as in the Default theme */
 [data-cyberpunk] :is(.reves-markdown-reading :is(h1, h2, h3, h4, h5, h6), .cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) { --fg-primary: #eceef2; color: var(--fg-primary); }
 [data-cyberpunk] :is(.reves-markdown-reading a, .cm-md-wikilink, .mu-link) { color: var(--cy-text); text-decoration-color: rgba(201, 166, 255, 0.45); }
@@ -81,7 +78,7 @@
 [data-cyberpunk] .hm-banner-picture > .cy-pic > img { cursor: zoom-in; }
 [data-cyberpunk] .hm-banner-picture::after { background: linear-gradient(90deg, rgba(7, 5, 13, 0.78), rgba(7, 5, 13, 0.12) 46%, rgba(7, 5, 13, 0.66)); }
 [data-cyberpunk] .hm-banner-text { text-shadow: 0 0 3px #07050d, 0 0 12px #07050d; }
-[data-cyberpunk] :is(.hm-banner h1, .hm-banner-clock time) { font-weight: 700; text-shadow: 0 0 3px #07050d, var(--cy-glow); }
+[data-cyberpunk] :is(.hm-banner h1, .hm-banner-clock time) { text-shadow: 0 0 3px #07050d, var(--cy-glow); }
 [data-cyberpunk] .hm-banner-side li { color: var(--cy-text); background: rgba(7, 5, 13, 0.72); border-color: var(--border-default); }
 
 /* With the koi, the clock moves to the right so that nothing covers the fish */
@@ -96,12 +93,9 @@
 
 /* Panels: a thin frame with the heading set into it, and a + on the lower corners */
 [data-cyberpunk] .hm-widget { position: relative; overflow: visible; background: repeating-linear-gradient(transparent 0 2px, rgba(201, 166, 255, 0.018) 2px 4px), rgba(9, 6, 17, 0.86); }
-[data-cyberpunk] .hm-widget::before, [data-cyberpunk] .hm-widget::after { content: '+'; position: absolute; bottom: -7px; font: 13px/1 var(--font-mono); color: var(--accent); pointer-events: none; }
-[data-cyberpunk] .hm-widget::before { left: -4px; }
-[data-cyberpunk] .hm-widget::after { right: -4px; }
 [data-cyberpunk] .hm-widget-head { margin-top: -10px; min-height: 22px; padding: 0 10px 0 12px; position: relative; z-index: 1; }
 [data-cyberpunk] .hm-widget-head > * { background: #09060f; }
-[data-cyberpunk] .hm-widget-head h2 { flex: 0 1 auto; padding: 0 6px; font-size: 12px; letter-spacing: 0; text-transform: lowercase; color: var(--cy-text); }
+[data-cyberpunk] .hm-widget-head h2 { flex: 0 1 auto; padding: 0 6px; color: var(--cy-text); }
 [data-cyberpunk] .hm-widget-head h2 + * { margin-left: auto; }
 [data-cyberpunk] .hm-widget-head .hm-icon { height: 20px; color: var(--fg-secondary); }
 [data-cyberpunk] .hm-type-graph .hm-widget-body { margin-top: -12px; }
@@ -139,7 +133,6 @@
 [data-cyberpunk] .hm-hero .hm-sky:has(+ [data-drawn]) { opacity: 0; }
 [data-cyberpunk] .hm-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(7, 5, 13, 0.6), rgba(7, 5, 13, 0.1)); pointer-events: none; }
 [data-cyberpunk] .hm-hero > :not(.hm-sky) { z-index: 2; }
-[data-cyberpunk] .hm-temp { font-weight: 700; font-size: 46px; }
 [data-cyberpunk] .hm-pill { background: rgba(7, 5, 13, 0.75); border-color: var(--border-default); }
 [data-cyberpunk] :is(.hm-scale-uv, .hm-scale-air) { background: linear-gradient(90deg, #7f93ff, #a970ff 30%, #ff6fc0 60%, #ffd08a); }
 [data-cyberpunk] .hm-arc circle { fill: #ffd99a; }

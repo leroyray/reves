@@ -1,6 +1,8 @@
+import { openLink } from '@/modules/browser/browserStore'
 import katex from 'katex'
 import { useAppStore } from '@/store/useAppStore'
 import { createAudioEmbed } from '@/modules/music/audioEmbed'
+import { createPdfEmbed } from '@/modules/pdf/pdfEmbed'
 import { toFileUrl } from './fileUrl'
 import { splitFrontmatter, type ParsedEmbed } from './embedUtils'
 import { renderMarkdown } from './renderMarkdown'
@@ -129,6 +131,9 @@ async function mountEmbed(host: HTMLElement, index: number, ctx: MarkdownContext
     player.addEventListener('loadedmetadata', relayout)
     player.src = url
     media = player
+  } else if (spec.kind === 'pdf' && url.startsWith('reves-file:')) {
+    const page = Number(spec.heading?.match(/page=(\d+)/)?.[1]) || undefined
+    media = createPdfEmbed(new URL(url).searchParams.get('path') ?? '', spec.label, page)
   } else if (spec.kind === 'pdf') {
     const frame = document.createElement('iframe')
     frame.title = spec.label ?? spec.target
@@ -233,7 +238,7 @@ export function hydrateMarkdown(container: HTMLElement, ctx: MarkdownContext): v
     } else if (anchor.dataset.wiki) {
       store.openOrCreateNoteByLink(anchor.dataset.wiki, ctx.notePath)
     } else if (/^(https?|mailto):/i.test(href)) {
-      window.reves.app.openUrl(href)
+      openLink(href)
     } else if (href) {
       store.openOrCreateNoteByLink(safeDecode(href), ctx.notePath)
     }

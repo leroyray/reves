@@ -20,7 +20,7 @@
 
 .mu-seek { display: flex; align-items: center; gap: 8px; }
 .mu-seek time, .mu-embed time { font-size: 11px; color: var(--fg-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mu-spectrum { display: block; flex: none; width: 100%; height: 40px; color: var(--accent); }
+.mu-spectrum { display: block; flex: none; width: 100%; height: 40px; }
 .mu-spectrum[data-large='true'] { height: 110px; margin: 6px 0 4px; }
 .mu-transport { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .mu-transport button { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; color: var(--fg-secondary); }

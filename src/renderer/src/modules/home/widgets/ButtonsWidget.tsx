@@ -1,3 +1,4 @@
+import { openLink } from '@/modules/browser/browserStore'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, Pencil } from 'lucide-react'
 import { newId, type ImageButton } from '@shared/dashboard'
@@ -24,7 +25,7 @@ export function ButtonsWidget({ buttons, onChange, adding, onAddOpened }: {
   const [editing, setEditing] = useState<ImageButton | null>(null)
 
   const open = (b: ImageButton): void => {
-    if (b.target.type === 'url') void window.reves.app.openUrl(b.target.value)
+    if (b.target.type === 'url') openLink(b.target.value)
     else if (b.target.type === 'file') root && openFileTab(absolutePath(root, b.target.value))
     else {
       const hub = hubs.find((h) => h.id === b.target.value)

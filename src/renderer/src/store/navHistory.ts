@@ -22,6 +22,7 @@ function isSamePage(a: TabItem | null, b: TabItem | null): boolean {
   if (a.id === b.id) return true
   if (a.kind !== b.kind) return false
   if (a.kind === 'file') return isSamePath(a.filePath ?? '', b.filePath ?? '')
+  if (a.kind === 'web') return false
   return a.kind === 'hub' ? a.hubId === b.hubId : a.moduleId === b.moduleId
 }
 
@@ -78,6 +79,10 @@ async function show(tab: TabItem): Promise<boolean> {
     const hub = useDashboardStore.getState().data?.hubs.find((h) => h.id === tab.hubId)
     if (!hub) return false
     app.openHub(hub.id, hub.title)
+    return true
+  }
+  if (tab.kind === 'web') {
+    app.openWeb(tab.url ?? '')
     return true
   }
   if (!tab.moduleId) return false

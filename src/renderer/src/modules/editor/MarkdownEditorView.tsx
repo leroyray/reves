@@ -46,7 +46,7 @@ import {
 import type { BacklinkEntry, EditorViewMode, VaultFile } from '@shared/types'
 import { displayFileName, isSamePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
-import { registerEditor } from '@/utils/activeEditor'
+import { registerEditor, type InsertKind } from '@/utils/activeEditor'
 import { planTemplateInsert } from '@/utils/templateText'
 import { registerFlusher } from '@/utils/flushRegistry'
 import { ImageLightbox, type LightboxImage } from '@/components/ImageLightbox'
@@ -74,9 +74,11 @@ const spellcheckAttrs = (enabled: boolean): Extension =>
 
 interface MarkdownEditorViewProps {
   filePath: string
+  /** Only the text, ready for writing. Used beside a web page. */
+  compact?: boolean
 }
 
-export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.Element {
+export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditorViewProps): JSX.Element {
   const settings = useAppStore((s) => s.config.settings)
   const pinnedPaths = useAppStore((s) => s.metadata.pinnedPaths)
   const favoritePaths = useAppStore((s) => s.metadata.favoritePaths)
@@ -98,9 +100,9 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [mode, setMode] = useState<EditorViewMode>(() =>
     // A note that was just created is empty, so start it in the editor
-    useAppStore.getState().takeFreshNote(filePath) ? 'live' : settings.editorDefaultMode
+    useAppStore.getState().takeFreshNote(filePath) || compact ? 'live' : settings.editorDefaultMode
   )
-  const [showBacklinks, setShowBacklinks] = useState(true)
+  const [showBacklinks, setShowBacklinks] = useState(!compact)
   const [backlinks, setBacklinks] = useState<BacklinkEntry[]>([])
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
 
@@ -108,7 +110,7 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
   const viewRef = useRef<EditorView | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   /** Waits for the editor when something is added while reading */
-  const pendingInsertRef = useRef<{ text: string; kind: 'text' | 'template' } | null>(null)
+  const pendingInsertRef = useRef<{ text: string; kind: InsertKind } | null>(null)
   const modeCompartmentRef = useRef(new Compartment())
   const lineNumCompartmentRef = useRef(new Compartment())
   const spellcheckCompartmentRef = useRef(new Compartment())
@@ -252,8 +254,19 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
 
   const vaultFilesRef = useRef<VaultFile[]>([])
 
-  const insertIntoView = useCallback((view: EditorView, text: string, kind: 'text' | 'template') => {
+  const insertIntoView = useCallback((view: EditorView, text: string, kind: InsertKind) => {
     const doc = view.state.doc.toString()
+    if (kind === 'end') {
+      const gap = doc.trim() === '' || doc.endsWith('\n\n') ? '' : doc.endsWith('\n') ? '\n' : '\n\n'
+      const at = doc.length + gap.length + text.length
+      view.dispatch({
+        changes: { from: doc.length, insert: gap + text },
+        selection: { anchor: at },
+        effects: EditorView.scrollIntoView(at),
+        userEvent: 'input'
+      })
+      return
+    }
     const { from, to } = view.state.selection.main
     const { changes, cursor } =
       kind === 'template'
@@ -282,7 +295,8 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
             insertIntoView(viewRef.current, text, kind)
             return
           }
-          pendingInsertRef.current = { text, kind }
+          const waiting = pendingInsertRef.current
+          pendingInsertRef.current = waiting && kind === 'end' ? { text: `${waiting.text}\n${text}`, kind: waiting.kind } : { text, kind }
           setMode('live')
         }
       }),
@@ -513,110 +527,112 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
       }}
     >
       {/* Top Note Header */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-border-subtle bg-bg-surface">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold text-fg-primary truncate">
-            {displayFileName(fileName, settings.hideMarkdownExtension)}
-          </span>
-          {saving ? (
-            <span className="text-[10px] text-fg-muted">Saving...</span>
-          ) : isDirty ? (
-            <span className="w-2 h-2 rounded-full bg-status-warning" title="Unsaved changes" />
-          ) : lastSavedAt ? (
-            <span className="text-[10px] text-fg-subtle">Saved</span>
-          ) : null}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* View Mode Switcher */}
-          <div className="flex rounded-md border border-border-subtle bg-bg-input p-0.5">
-            {(
-              [
-                { id: 'live', label: 'Live', icon: <Edit3 className="w-3 h-3" /> },
-                { id: 'source', label: 'Source', icon: <FileCode2 className="w-3 h-3" /> },
-                { id: 'reading', label: 'Read', icon: <Eye className="w-3 h-3" /> }
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setMode(item.id)}
-                className={`flex items-center gap-1 px-2 py-1 rounded text-2xs transition-colors ${
-                  mode === item.id
-                    ? 'bg-bg-elevated text-fg-primary font-medium shadow-sm'
-                    : 'text-fg-muted hover:text-fg-primary'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
+      {!compact && (
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-2 border-b border-border-subtle bg-bg-surface">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-fg-primary truncate">
+              {displayFileName(fileName, settings.hideMarkdownExtension)}
+            </span>
+            {saving ? (
+              <span className="text-[10px] text-fg-muted">Saving...</span>
+            ) : isDirty ? (
+              <span className="w-2 h-2 rounded-full bg-status-warning" title="Unsaved changes" />
+            ) : lastSavedAt ? (
+              <span className="text-[10px] text-fg-subtle">Saved</span>
+            ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={() => saveFile()}
-            disabled={!isDirty || saving}
-            title="Save (Ctrl+S)"
-            className="px-2 py-1 rounded text-2xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover disabled:opacity-40 flex items-center gap-1 transition-colors"
-          >
-            <Save className="w-3 h-3" />
-            <span>Save</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* View Mode Switcher */}
+            <div className="flex rounded-md border border-border-subtle bg-bg-input p-0.5">
+              {(
+                [
+                  { id: 'live', label: 'Live', icon: <Edit3 className="w-3 h-3" /> },
+                  { id: 'source', label: 'Source', icon: <FileCode2 className="w-3 h-3" /> },
+                  { id: 'reading', label: 'Read', icon: <Eye className="w-3 h-3" /> }
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setMode(item.id)}
+                  className={`flex items-center gap-1 px-2 py-1 rounded text-2xs transition-colors ${
+                    mode === item.id
+                      ? 'bg-bg-elevated text-fg-primary font-medium shadow-sm'
+                      : 'text-fg-muted hover:text-fg-primary'
+                  }`}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
 
-          <button
-            type="button"
-            onClick={() => setShowBacklinks((b) => !b)}
-            title="Toggle Backlinks Panel"
-            className={`px-2 py-1 rounded text-2xs flex items-center gap-1 transition-colors ${
-              showBacklinks
-                ? 'bg-accent-soft text-accent'
-                : 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
-            }`}
-          >
-            <Network className="w-3 h-3" />
-            <span>Backlinks ({backlinks.length})</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => saveFile()}
+              disabled={!isDirty || saving}
+              title="Save (Ctrl+S)"
+              className="px-2 py-1 rounded text-2xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover disabled:opacity-40 flex items-center gap-1 transition-colors"
+            >
+              <Save className="w-3 h-3" />
+              <span>Save</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => toggleFavoritePath(filePath)}
-            title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
-            className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
-          >
-            <Star
-              className={`w-3.5 h-3.5 ${isFavorite ? 'text-[#d49a47] fill-[#d49a47]' : ''}`}
-            />
-          </button>
-          <button
-            type="button"
-            onClick={() => togglePinPath(filePath)}
-            title={isPinned ? 'Unpin from Top of Folder' : 'Pin to Top of Folder'}
-            className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
-          >
-            {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => revealInExplorer(filePath)}
-            title="Reveal in Explorer"
-            className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => openExternal(filePath)}
-            title="Open Externally"
-            className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowBacklinks((b) => !b)}
+              title="Toggle Backlinks Panel"
+              className={`px-2 py-1 rounded text-2xs flex items-center gap-1 transition-colors ${
+                showBacklinks
+                  ? 'bg-accent-soft text-accent'
+                  : 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
+              }`}
+            >
+              <Network className="w-3 h-3" />
+              <span>Backlinks ({backlinks.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleFavoritePath(filePath)}
+              title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
+              className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+            >
+              <Star
+                className={`w-3.5 h-3.5 ${isFavorite ? 'text-[#d49a47] fill-[#d49a47]' : ''}`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePinPath(filePath)}
+              title={isPinned ? 'Unpin from Top of Folder' : 'Pin to Top of Folder'}
+              className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+            >
+              {isPinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => revealInExplorer(filePath)}
+              title="Reveal in Explorer"
+              className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => openExternal(filePath)}
+              title="Open Externally"
+              className="p-1 rounded text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Formatting Toolbar (edit modes) */}
-      {mode !== 'reading' && (
+      {mode !== 'reading' && !compact && (
         <div className="shrink-0 flex items-center gap-0.5 px-3 py-1 border-b border-border-subtle bg-bg-rail/40 overflow-x-auto">
           <ToolbarBtn title="Bold (Ctrl+B)" onClick={() => insertSnippet('**', '**', 'bold')}>
             <Bold className="w-3.5 h-3.5" />
@@ -769,10 +785,12 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
           <span>{stats.chars} chars</span>
           <span>~{stats.mins} min read</span>
         </div>
-        <div className="flex items-center gap-3">
-          <span>Mode: {mode === 'live' ? 'Live Preview' : mode === 'source' ? 'Source' : 'Reading'}</span>
-          {mode !== 'reading' && <span>Ctrl+Click [[link]] to open</span>}
-        </div>
+        {!compact && (
+          <div className="flex items-center gap-3">
+            <span>Mode: {mode === 'live' ? 'Live Preview' : mode === 'source' ? 'Source' : 'Reading'}</span>
+            {mode !== 'reading' && <span>Ctrl+Click [[link]] to open</span>}
+          </div>
+        )}
       </footer>
 
       {lightbox && <ImageLightbox image={lightbox} onClose={closeImage} />}

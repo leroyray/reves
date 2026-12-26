@@ -54,6 +54,7 @@ export async function serveLocalFile(filePath: string, request: Request): Promis
   const headers: Record<string, string> = {
     'Content-Type': MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream',
     'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': '*', // Only the app's own pages get this far, see isOwnRequest
     'X-Content-Type-Options': 'nosniff'
   }
 

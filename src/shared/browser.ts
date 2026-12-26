@@ -1,0 +1,78 @@
+/** Websites keep their sign-ins here, apart from the app itself */
+export const WEB_PARTITION = 'persist:web'
+
+export interface WebPage {
+  title: string
+  url: string
+}
+
+/** Saved for the whole app, not per workspace */
+export interface BrowserData {
+  bookmarks: WebPage[]
+  history: Array<WebPage & { at: number }>
+  engine: SearchEngine
+  keepHistory: boolean
+  /** Whether links in notes open in Rêves, or in the normal browser */
+  openLinks: boolean
+  notesOpen: boolean
+  /** The note last used beside a page */
+  note: string | null
+}
+
+export const SEARCH_ENGINES = {
+  duckduckgo: { label: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+  google: { label: 'Google', url: 'https://www.google.com/search?q=' },
+  bing: { label: 'Bing', url: 'https://www.bing.com/search?q=' },
+  brave: { label: 'Brave Search', url: 'https://search.brave.com/search?q=' },
+  ecosia: { label: 'Ecosia', url: 'https://www.ecosia.org/search?q=' }
+} as const
+export type SearchEngine = keyof typeof SEARCH_ENGINES
+
+export const EMPTY_BROWSER: BrowserData = {
+  bookmarks: [],
+  history: [],
+  engine: 'duckduckgo',
+  keepHistory: true,
+  openLinks: false,
+  notesOpen: false,
+  note: null
+}
+
+export const MAX_HISTORY = 1000
+
+/** A key pressed in a page that belongs to the app */
+export interface WebKey {
+  key: string
+  code: string
+  ctrl: boolean
+  alt: boolean
+  shift: boolean
+}
+
+/** What happens in a page and concerns the app. `from` is the page's web contents id. */
+export type WebEvent =
+  | { type: 'open'; from: number; url: string; background: boolean }
+  | { type: 'quote'; from: number; text: string; newNote: boolean }
+  | { type: 'key'; from: number; key: WebKey }
+  | { type: 'notice'; text: string; tone: 'info' | 'success' | 'error' }
+
+export const isWebUrl = (url: string): boolean => {
+  try {
+    return /^https?:$/.test(new URL(url).protocol)
+  } catch {
+    return false
+  }
+}
+
+/** The address someone typed, or null when it reads like a search */
+export function typedAddress(input: string): string | null {
+  const text = input.trim()
+  if (!text || /\s/.test(text)) return null
+  if (/^https?:\/\//i.test(text)) return isWebUrl(text) ? text : null
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)/i.test(text)
+  const named = /^([\p{L}\p{N}-]+\.)+(\p{L}{2,}|xn--[\w-]+)(:\d+)?([/?#]|$)/iu.test(text)
+  const numbered = /^\d{1,3}(\.\d{1,3}){3}(:\d+)?([/?#]|$)/.test(text)
+  if (!local && !named && !numbered) return null
+  const url = `${local || numbered ? 'http' : 'https'}://${text}`
+  return isWebUrl(url) ? url : null
+}

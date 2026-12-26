@@ -54,7 +54,7 @@ const STAR_COLORS = ['#cfc4e6', '#cfc4e6', '#cfc4e6', '#cfc4e6', '#a970ff', '#ff
 export function clusterNodes(
   ids: string[],
   links: Array<[string, string]>
-): { color: Map<string, string>; hubs: Map<string, number> } {
+): { color: Map<string, string>; hubs: Map<string, number>; linked: Set<string> } {
   const near = new Map<string, string[]>(ids.map((id) => [id, []]))
   for (const [a, b] of links) {
     if (a === b) continue
@@ -84,7 +84,7 @@ export function clusterNodes(
       return [id, hub ? hubColor.get(hub)! : STAR_COLORS[Math.floor(noise(i, id.length) * STAR_COLORS.length)]]
     })
   )
-  return { color, hubs: new Map(ranked.filter(([, n]) => n > 3)) }
+  return { color, hubs: new Map(ranked.filter(([, n]) => n > 3)), linked: new Set(hubOf.keys()) }
 }
 
 const sprites = new Map<string, HTMLCanvasElement>()

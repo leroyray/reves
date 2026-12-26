@@ -1,3 +1,4 @@
+import { openLink } from '@/modules/browser/browserStore'
 import { LINK_INNER } from '@shared/utils'
 import {
   EditorState,
@@ -355,7 +356,7 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
           if (offset < m.index! || offset > m.index! + m[0].length) continue
           e.preventDefault()
           const target = m[1] ?? m[2]
-          if (/^(https?|mailto):/i.test(target)) window.reves.app.openUrl(target)
+          if (/^(https?|mailto):/i.test(target)) openLink(target)
           else callbacks.onOpenWikiLink(m[1] ?? decodeURI(target))
           return true
         }

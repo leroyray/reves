@@ -5,6 +5,7 @@ import type { NoteMeta } from '@shared/types'
 import { normalizePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { absolutePath } from '@/modules/home/dashboardStore'
+import { toggleNotes } from '@/modules/browser/browserStore'
 import { FolderSelect, Modal } from '@/modules/home/ui'
 import { activeEditor, type NoteEditor } from '@/utils/activeEditor'
 import type { CommandId } from '@/utils/hotkeys'
@@ -13,6 +14,10 @@ import { DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, fillTemplate, formatDate } fr
 const usePicker = create<{ editor: NoteEditor | null }>(() => ({ editor: null }))
 
 export function runCommand(id: CommandId): void {
+  if (id === 'browser-notes') {
+    toggleNotes()
+    return
+  }
   const editor = activeEditor()
   const { config, notify } = useAppStore.getState()
   if (!editor) {

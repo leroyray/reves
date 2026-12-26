@@ -3,13 +3,26 @@ import fs from 'fs/promises'
 import path from 'path'
 import {
   createDefaultMetadata,
+  MODULES,
   type CssSnippet,
+  type LayoutNode,
   type WorkspaceMetadata
 } from '@shared/types'
 
 export const REVES_DIR_NAME = '.reves'
 const METADATA_FILE = 'workspace.json'
 const SNIPPETS_DIR = 'snippets'
+
+/** Tabs saved by an older version for a page that no longer exists open Home instead */
+function withoutRemovedPages(node: LayoutNode): LayoutNode {
+  if (node.type === 'split') return { ...node, children: node.children.map(withoutRemovedPages) }
+  return {
+    ...node,
+    tabs: node.tabs.map((t) =>
+      t.kind === 'module' && !MODULES.some((m) => m.id === t.moduleId) ? { ...t, title: 'Home', moduleId: 'home' } : t
+    )
+  }
+}
 
 export class WorkspaceService {
   getRevesDir(workspacePath: string): string {
@@ -47,7 +60,7 @@ export class WorkspaceService {
         expandedFolders: Array.isArray(parsed.expandedFolders)
           ? parsed.expandedFolders
           : defaults.expandedFolders,
-        layout: parsed.layout ?? defaults.layout,
+        layout: parsed.layout ? withoutRemovedPages(parsed.layout) : defaults.layout,
         activePaneId: parsed.activePaneId ?? defaults.activePaneId,
         updatedAt: parsed.updatedAt ?? Date.now()
       }

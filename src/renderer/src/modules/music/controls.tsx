@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Music, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react'
+import { Music, Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, type LucideIcon } from 'lucide-react'
 import { toFileUrl } from '@/modules/editor/fileUrl'
 import { usePlayer, type Track } from './playerStore'
 import { formatDuration } from './time'
@@ -8,7 +8,7 @@ import './music.css'
 export const useCurrentTrack = (): Track | undefined => usePlayer((s) => s.queue[s.index])
 
 /** The cover, or a plain note symbol when there is none */
-export function Cover({ src, className = '' }: { src: string | null; className?: string }): JSX.Element {
+export function Cover({ src, className = '', icon: Icon = Music }: { src: string | null; className?: string; icon?: LucideIcon }): JSX.Element {
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [src])
   return (
@@ -22,7 +22,7 @@ export function Cover({ src, className = '' }: { src: string | null; className?:
           onError={() => setFailed(true)}
         />
       ) : (
-        <Music aria-hidden="true" />
+        <Icon aria-hidden="true" />
       )}
     </span>
   )
@@ -87,9 +87,23 @@ export function Transport({ full = false }: { full?: boolean }): JSX.Element {
   )
 }
 
-export function Volume(): JSX.Element {
-  const volume = usePlayer((s) => s.volume)
-  const muted = usePlayer((s) => s.muted)
+export const Volume = (): JSX.Element => (
+  <VolumeControl
+    volume={usePlayer((s) => s.volume)}
+    muted={usePlayer((s) => s.muted)}
+    setVolume={usePlayer.getState().setVolume}
+    toggleMuted={usePlayer.getState().toggleMuted}
+  />
+)
+
+interface VolumeProps {
+  volume: number
+  muted: boolean
+  setVolume: (volume: number) => void
+  toggleMuted: () => void
+}
+
+export function VolumeControl({ volume, muted, setVolume, toggleMuted }: VolumeProps): JSX.Element {
   const shown = muted ? 0 : volume
   return (
     <div className="mu-volume">
@@ -98,7 +112,7 @@ export function Volume(): JSX.Element {
         className="mu-icon"
         aria-label={muted ? 'Unmute' : 'Mute'}
         title={muted ? 'Unmute' : 'Mute'}
-        onClick={() => usePlayer.getState().toggleMuted()}
+        onClick={toggleMuted}
       >
         {shown === 0 ? <VolumeX /> : <Volume2 />}
       </button>
@@ -110,7 +124,7 @@ export function Volume(): JSX.Element {
         max={1}
         step={0.02}
         value={shown}
-        onChange={(e) => usePlayer.getState().setVolume(Number(e.target.value))}
+        onChange={(e) => setVolume(Number(e.target.value))}
         style={{ '--fill': `${shown * 100}%` } as React.CSSProperties}
       />
     </div>

@@ -346,6 +346,23 @@ body,
   background: var(--bg-elevated);
 }
 
+/* Note preview in the graph */
+.reves-markdown-reading.graph-preview {
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.graph-preview > div > :first-child {
+  margin-top: 0;
+}
+.graph-preview-banner .reves-banner {
+  display: block;
+  width: 100%;
+  height: 76px;
+  margin: 0;
+  object-fit: cover;
+}
+
 /* Markdown Reading Mode */
 .reves-markdown-reading {
   color: var(--fg-primary);
@@ -544,7 +561,7 @@ a .reves-embed[data-kind='image'] > img {
 .reves-resizing .reves-embed-resize {
   opacity: 1;
 }
-.reves-resizing iframe {
+.reves-resizing :is(iframe, .pdf-embed) {
   pointer-events: none;
 }
 

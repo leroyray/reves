@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { GLYPH_FONT, GLYPHS, glyphColor, noise, useCyber } from '@/theme/cyber'
-import { getAnalyser, usePlayer } from './playerStore'
+import { GLYPH_FONT, GLYPHS, glyphColor, noise, useAccent, useCyber } from '@/theme/cyber'
+import { useAppStore } from '@/store/useAppStore'
+import { musicSound } from './playerStore'
+import type { SoundSource } from './sound'
 
 const LOW = 20
 const HIGH = 20_000
@@ -10,13 +12,15 @@ const TOP = -22
 /** Music gets quieter towards the treble. Equalizers lift it by this much per octave, so both ends can be read. */
 const TILT = 4.5
 
-// Both players can be on screen at once; the sound is analysed once per frame for the two of them
+// The page and the sidebar can both show one player; its sound is analysed once per frame for the two of them
 let bins = new Float32Array(0)
 let readAt = -1
+let readFrom: AnalyserNode | null = null
 function readBins(analyser: AnalyserNode, now: number): Float32Array {
   if (bins.length !== analyser.frequencyBinCount) bins = new Float32Array(analyser.frequencyBinCount)
-  if (readAt !== now) analyser.getFloatFrequencyData(bins)
+  if (readAt !== now || readFrom !== analyser) analyser.getFloatFrequencyData(bins)
   readAt = now
+  readFrom = analyser
   return bins
 }
 
@@ -44,8 +48,23 @@ function measure(data: Float32Array, hzPerBin: number, volume: number, target: F
   }
 }
 
-/** The Cyberpunk look: columns of characters, brighter towards the top */
-function drawGlyphs(ctx: CanvasRenderingContext2D, levels: Float32Array, width: number, height: number, large: boolean, now: number): void {
+type Ink = (strength: number, chance: number) => string
+
+const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16))
+
+/** The Default theme's colours: the chosen accent, turning into the text colour towards the top */
+function accentInk(accent: string, text: string): Ink {
+  const from = rgb(accent)
+  const to = rgb(text)
+  return (strength, chance) => {
+    const mix = chance > 0.95 ? 0.75 : Math.max(0, strength - 0.45) * 1.1 + chance * 0.15
+    const color = from.map((c, i) => Math.round(c + (to[i] - c) * Math.min(0.8, mix)))
+    return `rgba(${color.join(', ')}, ${Math.min(1, 0.45 + strength * 1.1)})`
+  }
+}
+
+/** Columns of characters, stronger towards the top */
+function drawGlyphs(ctx: CanvasRenderingContext2D, levels: Float32Array, width: number, height: number, large: boolean, now: number, ink: Ink): void {
   const cell = large ? 8 : 5
   const step = cell * 0.72
   const columns = Math.floor(width / step)
@@ -59,17 +78,19 @@ function drawGlyphs(ctx: CanvasRenderingContext2D, levels: Float32Array, width: 
       const chance = noise(c, y)
       const strength = Math.min(1, (0.3 + (y / height) * 0.9) * (0.82 + chance * 0.36))
       const jitter = Math.round((noise(c, y, Math.floor(now / 160 + chance * 8)) - 0.5) * 3)
-      ctx.fillStyle = glyphColor(level > 0.004 ? strength : 0.1, chance)
+      ctx.fillStyle = ink(level > 0.004 ? strength : 0.1, chance)
       ctx.fillText(GLYPHS[Math.max(1, Math.min(14, Math.round(strength * 14) + jitter))], c * step, height - y)
     }
   }
 }
 
 /** A live picture of what is playing: bass on the left, treble on the right */
-export function Spectrum({ large = false }: { large?: boolean }): JSX.Element {
+export function Spectrum({ large = false, source = musicSound }: { large?: boolean; source?: SoundSource }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
-  const playing = usePlayer((s) => s.playing)
+  const playing = source.usePlaying()
   const cyber = useCyber()
+  const accent = useAccent()
+  const mode = useAppStore((s) => s.config.settings.theme)
   const wake = useRef<() => void>()
 
   useEffect(() => {
@@ -97,8 +118,8 @@ export function Spectrum({ large = false }: { large?: boolean }): JSX.Element {
         target = new Float32Array(steps)
       }
 
-      const { playing, volume, muted } = usePlayer.getState()
-      const analyser = getAnalyser()
+      const { playing, volume, muted } = source.state()
+      const analyser = source.analyser()
       if (playing && analyser) {
         measure(readBins(analyser, now), analyser.context.sampleRate / analyser.fftSize, muted ? 0 : volume, target)
       } else target.fill(0)
@@ -112,33 +133,10 @@ export function Spectrum({ large = false }: { large?: boolean }): JSX.Element {
       }
 
       const style = getComputedStyle(canvas)
-      const base = height - 1
+      const ink = cyber ? glyphColor : accentInk(accent, style.getPropertyValue('--fg-primary'))
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      if (cyber) {
-        drawGlyphs(ctx, levels, width, height, large, now)
-        if (playing || peak > 0.004) frame = requestAnimationFrame(draw)
-        return
-      }
-      ctx.lineWidth = 1
-      ctx.strokeStyle = style.getPropertyValue('--border-strong')
-      ctx.beginPath()
-      ctx.moveTo(0, base + 0.5)
-      ctx.lineTo(width, base + 0.5)
-      ctx.stroke()
-      if (peak > 0.004) {
-        const shape = new Path2D()
-        for (let i = 0; i < steps; i++) shape.lineTo((i / (steps - 1)) * width, base - levels[i] * (base - 2))
-        const area = new Path2D(shape)
-        area.lineTo(width, base)
-        area.lineTo(0, base)
-        ctx.fillStyle = ctx.strokeStyle = style.color
-        ctx.globalAlpha = 0.28
-        ctx.fill(area)
-        ctx.globalAlpha = 0.9
-        ctx.stroke(shape)
-        ctx.globalAlpha = 1
-      }
+      drawGlyphs(ctx, levels, width, height, large, now, ink)
       // Rests once the music has stopped and the picture has settled
       if (playing || peak > 0.004) frame = requestAnimationFrame(draw)
     }
@@ -156,7 +154,7 @@ export function Spectrum({ large = false }: { large?: boolean }): JSX.Element {
       cancelAnimationFrame(frame)
       wake.current = undefined
     }
-  }, [cyber, large])
+  }, [cyber, accent, mode, large, source])
 
   useEffect(() => wake.current?.(), [playing])
 

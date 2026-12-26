@@ -71,5 +71,16 @@ export const IPC_CHANNELS = {
   DASHBOARD_SAVE: 'dashboard:save',
   DASHBOARD_PICK_IMAGE: 'dashboard:pick-image',
   DEVICE_LOCATION: 'device:location',
-  DEVICE_LOCATION_SETTINGS: 'device:location-settings'
+  DEVICE_LOCATION_SETTINGS: 'device:location-settings',
+
+  // Radio
+  RADIO_LOAD: 'radio:load',
+  RADIO_SAVE: 'radio:save',
+
+  // Web browser
+  BROWSER_LOAD: 'browser:load',
+  BROWSER_SAVE: 'browser:save',
+  BROWSER_SIGN_OUT: 'browser:sign-out',
+  BROWSER_SELECTION: 'browser:selection',
+  BROWSER_EVENT: 'browser:event'
 } as const

@@ -4,6 +4,7 @@ import { isSamePath } from '@shared/utils'
 import { toFileUrl } from '@/modules/editor/fileUrl'
 import { useAppStore } from '@/store/useAppStore'
 import { songKey, useLibrary } from './library'
+import { createTap, takeOver, type SoundOwner, type SoundSource } from './sound'
 
 export interface Track {
   /** Absolute path of the audio file */
@@ -58,27 +59,8 @@ const audio = new Audio()
 audio.preload = 'metadata'
 audio.crossOrigin = 'anonymous' // Lets the spectrum read the sound
 
-let analyser: AnalyserNode | null = null
-let context: AudioContext | null = null
-export const getAnalyser = (): AnalyserNode | null => analyser
+const tap = createTap(audio)
 
-/**
- * Sends the sound through an analyser for the spectrum. Until the audio system is running, the
- * song keeps playing directly: sound sent to a sleeping one would not be heard.
- */
-async function connectAnalyser(): Promise<void> {
-  try {
-    context ??= new AudioContext()
-    if (context.state !== 'running') await context.resume()
-    if (analyser) return
-    analyser = context.createAnalyser()
-    analyser.fftSize = 8192
-    analyser.smoothingTimeConstant = 0 // The spectrum does its own smoothing
-    context.createMediaElementSource(audio).connect(analyser).connect(context.destination)
-  } catch {
-    // No spectrum, but the music plays on
-  }
-}
 let workspace: string | null = null
 let resumeAt = 0
 let failures = 0
@@ -195,9 +177,8 @@ export const usePlayer = create<Player>((set, get) => {
   })
   audio.addEventListener('play', () => {
     set({ playing: true })
-    void connectAnalyser()
-    // Only one thing plays at a time
-    document.querySelectorAll<HTMLMediaElement>('audio, video').forEach((m) => m.pause())
+    void tap.connect()
+    takeOver(owner)
   })
   audio.addEventListener('pause', () => {
     set({ playing: false })
@@ -219,18 +200,14 @@ export const usePlayer = create<Player>((set, get) => {
     useAppStore.getState().notify(`Could not play "${queue[index].title}".`, 'error')
     if (++failures < Math.min(3, queue.length)) step(1, true)
   })
-  document.addEventListener(
-    'play',
-    () => audio.pause(), // A video or other sound was started in the page
-    true
-  )
-
-  const media = navigator.mediaSession
-  media.setActionHandler('play', () => void audio.play().catch(() => {}))
-  media.setActionHandler('pause', () => audio.pause())
-  media.setActionHandler('nexttrack', () => get().next())
-  media.setActionHandler('previoustrack', () => get().previous())
-  media.setActionHandler('seekto', (d) => d.seekTime !== undefined && get().seek(d.seekTime))
+  const owner: SoundOwner = {
+    id: 'music',
+    play: () => void audio.play().catch(() => {}),
+    pause: () => audio.pause(),
+    next: () => get().next(),
+    previous: () => get().previous(),
+    seek: (seconds) => get().seek(seconds)
+  }
 
   return {
     queue: [],
@@ -296,7 +273,7 @@ export const usePlayer = create<Player>((set, get) => {
       audio.removeAttribute('src')
       audio.load()
       set({ queue: [], ordered: null, index: -1, time: 0, duration: 0, playing: false, sourceLabel: '' })
-      media.metadata = null
+      navigator.mediaSession.metadata = null
       save()
     },
     openWorkspace: async (path) => {
@@ -310,6 +287,12 @@ export const usePlayer = create<Player>((set, get) => {
     }
   }
 })
+
+export const musicSound: SoundSource = {
+  usePlaying: () => usePlayer((s) => s.playing),
+  state: usePlayer.getState,
+  analyser: tap.analyser
+}
 
 function describeToSystem(track: Track): void {
   navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist })

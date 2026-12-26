@@ -1,3 +1,4 @@
+import { remapNote } from '@/modules/browser/browserStore'
 import { create } from 'zustand'
 import {
   createDefaultLayout,
@@ -20,6 +21,8 @@ import { isMarkdownPath, isSamePath, normalizePath, sortFileNodes } from '@share
 import { useDashboardStore } from '@/modules/home/dashboardStore'
 import { flushAll, registerFlusher } from '@/utils/flushRegistry'
 import {
+  mapLeafPanes,
+  findTabLocation,
   addOrFocusTab,
   closeOtherTabsInPane,
   closePane,
@@ -148,6 +151,9 @@ interface AppState {
 
   // Tabs & Layout
   openModule: (moduleId: ModuleId, paneId?: string) => void
+  /** Opens a web page in a new tab. Returns the tab's id. An empty address is a new page. */
+  openWeb: (url: string, options?: { paneId?: string; near?: string; background?: boolean }) => string
+  updateWebTab: (tabId: string, patch: { url?: string; title?: string }) => void
   openHub: (hubId: string, title: string) => void
   closeHubTabs: (hubId: string) => void
   openTag: (tag: string) => void
@@ -167,6 +173,9 @@ interface AppState {
 let metadataSaveTimer: ReturnType<typeof setTimeout> | null = null
 let pendingMetadataSave: (() => Promise<unknown>) | null = null
 let freshNotePath: string | null = null
+let lastWebTab: string | null = null
+/** The Browser button goes back to the page used last */
+export const rememberWebTab = (tabId: string): void => void (lastWebTab = tabId)
 let fsRefreshTimer: ReturnType<typeof setTimeout> | null = null
 const pendingRefreshDirs = new Set<string>()
 let unsubFsWatcher: (() => void) | null = null
@@ -239,6 +248,7 @@ function removePathPrefix(list: string[], deletedPath: string): string[] {
 /** Home, hubs, and the daily note and template folders keep pointing at things that were renamed or moved. */
 function remapSettingsAndHome(oldPath: string, newPath: string): void {
   useDashboardStore.getState().remapPath(oldPath, newPath)
+  remapNote(oldPath, newPath)
   const { activeWorkspace, config, updateSettings } = useAppStore.getState()
   const patch: Partial<AppSettings> = {}
   for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder'] as const) {
@@ -947,9 +957,51 @@ export const useAppStore = create<AppState>((set, get) => ({
     scheduleSaveMetadata(ws, nextMetadata)
   },
 
+  openWeb: (url, { paneId, near, background = false } = {}) => {
+    const { metadata, activeWorkspace } = get()
+    const beside = near && findTabLocation(metadata.layout, (t) => t.id === near)?.paneId
+    const target = paneId ?? (beside || metadata.activePaneId)
+    const tab: TabItem = { id: genId('tab'), kind: 'web', title: url ? url.replace(/^https?:\/\/(www\.)?/, '') : 'New page', url }
+    const shown = findLeafPane(metadata.layout, target)?.activeTabId
+    const res = addOrFocusTab(metadata.layout, target, tab)
+    const nextMetadata = {
+      ...metadata,
+      layout: background && shown ? setActiveTabInPane(res.layout, res.activePaneId, shown) : res.layout,
+      activePaneId: background ? metadata.activePaneId : res.activePaneId
+    }
+    set({ metadata: nextMetadata })
+    scheduleSaveMetadata(activeWorkspace, nextMetadata)
+    return tab.id
+  },
+
+  updateWebTab: (tabId, patch) => {
+    const { metadata, activeWorkspace } = get()
+    const tab = findTabLocation(metadata.layout, (t) => t.id === tabId)?.tab
+    if (!tab || (Object.keys(patch) as Array<keyof typeof patch>).every((k) => tab[k] === patch[k])) return
+    const layout = mapLeafPanes(metadata.layout, (pane) =>
+      pane.tabs.includes(tab) ? { ...pane, tabs: pane.tabs.map((t) => (t === tab ? { ...t, ...patch } : t)) } : pane
+    )
+    const nextMetadata = { ...metadata, layout }
+    set({ metadata: nextMetadata })
+    scheduleSaveMetadata(activeWorkspace, nextMetadata)
+  },
+
   openModule: (moduleId, paneId) => {
     const ws = get().activeWorkspace
     const { metadata } = get()
+    if (moduleId === 'browser') {
+      // Every web page has its own tab, so this goes back to the one used last
+      const panes = [findLeafPane(metadata.layout, metadata.activePaneId), ...getAllLeafPanes(metadata.layout)]
+      const isWeb = (t: TabItem): boolean => t.kind === 'web'
+      const pane =
+        panes.find((p) => p?.tabs.some((t) => isWeb(t) && t.id === p.activeTabId)) ??
+        panes.find((p) => p?.tabs.some((t) => t.id === lastWebTab)) ??
+        panes.find((p) => p?.tabs.some(isWeb))
+      const page = pane?.tabs.find((t) => isWeb(t) && t.id === pane.activeTabId) ?? pane?.tabs.find((t) => t.id === lastWebTab) ?? pane?.tabs.find(isWeb)
+      if (paneId || !pane || !page) get().openWeb('', { paneId })
+      else get().activateTab(pane.id, page.id)
+      return
+    }
     const mod = MODULES.find((m) => m.id === moduleId)
     const tab: TabItem = {
       id: genId('tab'),
@@ -1155,6 +1207,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 export function getActiveModuleId(layout: LayoutNode, activePaneId: string): ModuleId | null {
   const pane = findLeafPane(layout, activePaneId) ?? getFirstLeafPane(layout)
   const activeTab = pane.tabs.find((t) => t.id === pane.activeTabId)
+  if (activeTab?.kind === 'web') return 'browser'
   return activeTab?.kind === 'module' ? (activeTab.moduleId ?? null) : null
 }
 

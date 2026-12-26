@@ -32,8 +32,7 @@ import {
   sortFileNodes
 } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
-import { useCyber } from '@/theme/cyber'
-import { SidebarPlayer } from '@/modules/music/SidebarPlayer'
+import { SoundPlayer } from '@/modules/radio/SidebarRadio'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon } from './IconHelper'
 import { SearchHitRow } from '@/modules/home/VaultSearch'
@@ -72,7 +71,6 @@ export function Sidebar(): JSX.Element {
   const workspaces = useAppStore((s) => s.config.workspaces)
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
   const settings = useAppStore((s) => s.config.settings)
-  const cyber = useCyber()
   const metadata = useAppStore((s) => s.metadata)
   const dirCache = useAppStore((s) => s.dirCache)
   const selectedPath = useAppStore((s) => s.selectedPath)
@@ -353,11 +351,7 @@ export function Sidebar(): JSX.Element {
                   : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
             }`}
           >
-            {cyber ? (
-              <span className="cy-branch" aria-hidden="true">
-                {node.isDirectory ? (isExpanded ? '[-]' : '[+]') : depth === 0 ? '' : node === nodes[nodes.length - 1] ? '└──' : '├──'}
-              </span>
-            ) : node.isDirectory ? (
+            {node.isDirectory ? (
               <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-fg-subtle">
                 {isExpanded ? (
                   <ChevronDown className="w-3 h-3" />
@@ -370,7 +364,7 @@ export function Sidebar(): JSX.Element {
             )}
 
             {node.isDirectory ? (
-              cyber ? null : isExpanded ? (
+              isExpanded ? (
                 <FolderOpen className="w-3.5 h-3.5 shrink-0 text-accent/80" />
               ) : (
                 <Folder className="w-3.5 h-3.5 shrink-0 text-fg-muted" />
@@ -589,11 +583,7 @@ export function Sidebar(): JSX.Element {
           {/* Search input */}
           <div className="shrink-0 px-2 pb-2">
             <div className="relative flex items-center">
-              {cyber ? (
-                <span className="cy-prompt absolute left-2.5 pointer-events-none" aria-hidden="true">&gt;</span>
-              ) : (
-                <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2 pointer-events-none" />
-              )}
+              <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2 pointer-events-none" />
               <input
                 ref={searchRef}
                 type="text"
@@ -826,7 +816,7 @@ export function Sidebar(): JSX.Element {
         </>
       )}
 
-      <SidebarPlayer />
+      <SoundPlayer />
 
       {contextMenu && (
         <ContextMenu

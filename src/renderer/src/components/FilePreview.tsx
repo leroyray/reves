@@ -7,6 +7,7 @@ import { FileTypeIcon } from './IconHelper'
 import { MarkdownEditorView } from '@/modules/editor/MarkdownEditorView'
 import { BaseView } from '@/modules/base/BaseView'
 import { AudioFile } from '@/modules/music/AudioFile'
+import { PdfTab } from '@/modules/pdf/PdfReader'
 import { ImageLightbox } from './ImageLightbox'
 
 interface FilePreviewProps {
@@ -141,7 +142,7 @@ function GenericFilePreview({ filePath }: FilePreviewProps): JSX.Element {
       </div>
 
       {/* Preview Body */}
-      <div className="flex-1 overflow-auto p-6">
+      <div className={`flex-1 min-h-0 ${category === 'pdf' ? '' : 'overflow-auto p-6'}`}>
         {(category === 'markdown' || category === 'text') && textContent !== null ? (
           <div className="max-w-3xl mx-auto">
             <pre className="selectable whitespace-pre-wrap break-words font-mono text-[13px] leading-relaxed text-fg-primary">
@@ -164,7 +165,7 @@ function GenericFilePreview({ filePath }: FilePreviewProps): JSX.Element {
             )}
           </div>
         ) : category === 'pdf' ? (
-          <iframe src={fileUrl} title={info.name} className="w-full h-full rounded border-0" />
+          <PdfTab path={info.path} title={info.name.replace(/\.pdf$/i, '')} />
         ) : category === 'audio' ? (
           <div className="h-full flex items-center justify-center">
             <AudioFile path={filePath} />

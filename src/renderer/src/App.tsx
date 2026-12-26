@@ -11,6 +11,8 @@ import { ActivityRail } from '@/components/ActivityRail'
 import { Sidebar } from '@/components/Sidebar'
 import { WorkspacePaneArea } from '@/components/WorkspacePaneArea'
 import { usePlayer } from '@/modules/music/playerStore'
+import { WebLayer } from '@/modules/browser/WebLayer'
+import { PdfFullscreen } from '@/modules/pdf/PdfReader'
 import { DropdownMenus } from '@/components/DropdownMenus'
 import { runCommand, TemplatePicker } from '@/modules/editor/templates'
 import { listenForHotkeys } from '@/utils/hotkeys'
@@ -90,12 +92,10 @@ export function App(): JSX.Element {
     root.style.setProperty('--accent', accent)
     root.style.setProperty('--accent-hover', darkenHex(accent, 0.14))
     root.style.setProperty('--accent-soft', hexToRgba(accent, 0.14))
-    // Cyberpunk sets menus in the code font, and keeps the chosen font for the text of notes
-    root.style.setProperty('--font-ui', cyber ? settings.fontMono : settings.fontUi)
-    root.style.setProperty('--font-reading', settings.fontUi)
+    root.style.setProperty('--font-ui', settings.fontUi)
     root.style.setProperty('--font-mono', settings.fontMono)
     root.style.setProperty('--app-font-size', `${settings.fontSize}px`)
-  }, [accent, cyber, settings.fontUi, settings.fontMono, settings.fontSize])
+  }, [accent, settings.fontUi, settings.fontMono, settings.fontSize])
 
   // Inject enabled custom CSS snippets dynamically
   useEffect(() => {
@@ -161,13 +161,10 @@ export function App(): JSX.Element {
         }
         return
       }
-      const num = parseInt(key, 10)
-      if (num >= 1 && num <= 7) {
-        const target = MODULES[num - 1]
-        if (target) {
-          e.preventDefault()
-          openModule(target.id)
-        }
+      const target = MODULES.find((m) => m.shortcut === `Ctrl+${key}`)
+      if (target) {
+        e.preventDefault()
+        openModule(target.id)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -227,11 +224,13 @@ export function App(): JSX.Element {
         </div>
       </div>
 
+      <WebLayer />
       <ConfirmDialog />
       <PromptDialog />
       <ToastHost />
       <DailyFolderDialog />
       <TemplatePicker />
+      <PdfFullscreen />
     </div>
   )
 }

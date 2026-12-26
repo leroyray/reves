@@ -1,10 +1,11 @@
-export type CommandId = 'insert-template' | 'insert-date' | 'insert-time'
+export type CommandId = 'insert-template' | 'insert-date' | 'insert-time' | 'browser-notes'
 
 /** Commands that can be given a hotkey in Settings. None has one until the user sets it. */
 export const COMMANDS: Array<{ id: CommandId; label: string; description: string }> = [
   { id: 'insert-template', label: 'Insert template', description: 'Opens your templates, to add one to the note you are in.' },
   { id: 'insert-date', label: 'Insert current date', description: 'Uses the date format from the Templates page.' },
-  { id: 'insert-time', label: 'Insert current time', description: 'Uses the time format from the Templates page.' }
+  { id: 'insert-time', label: 'Insert current time', description: 'Uses the time format from the Templates page.' },
+  { id: 'browser-notes', label: 'Notes beside a web page', description: 'Shows or hides the note next to the page you are reading.' }
 ]
 
 /** Shortcuts that are always there */
@@ -18,7 +19,9 @@ export const BUILT_IN: Array<{ keys: string[]; label: string }> = [
   { keys: ['Ctrl+W'], label: 'Close tab' },
   { keys: ['Ctrl+,'], label: 'Open Settings' },
   { keys: ['Alt+Left', 'Alt+Right'], label: 'Back and forward' },
-  { keys: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4', 'Ctrl+5', 'Ctrl+6', 'Ctrl+7'], label: 'Open a page from the left bar' }
+  { keys: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4', 'Ctrl+5', 'Ctrl+6', 'Ctrl+7'], label: 'Open a page from the left bar' },
+  { keys: ['Ctrl+T'], label: 'New web page, while browsing' },
+  { keys: ['Ctrl+L'], label: 'Go to the address bar, while browsing' }
 ]
 
 /** Used by Windows, the window itself or text editing, so they cannot be given away */

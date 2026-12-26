@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { RadioData } from '@shared/radio'
+import type { BrowserData, WebEvent } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { SongNote } from '@shared/music'
 import type {
@@ -137,6 +139,19 @@ export interface RevesAPI {
     getLocation: () => Promise<OperationResult<{ lat: number; lon: number }>>
     openLocationSettings: () => Promise<OperationResult<void>>
   }
+  radio: {
+    load: () => Promise<OperationResult<{ data: RadioData; damaged: boolean }>>
+    save: (data: RadioData) => Promise<OperationResult<void>>
+  }
+  browser: {
+    load: () => Promise<OperationResult<{ data: BrowserData; damaged: boolean }>>
+    save: (data: BrowserData) => Promise<OperationResult<void>>
+    /** Removes every website's cookies and sign-ins */
+    signOut: () => Promise<OperationResult<void>>
+    /** The text selected in a web page */
+    selection: (webContentsId: number) => Promise<OperationResult<string>>
+    onEvent: (cb: (event: WebEvent) => void) => () => void
+  }
 }
 
 const api: RevesAPI = {
@@ -247,6 +262,21 @@ const api: RevesAPI = {
   device: {
     getLocation: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION),
     openLocationSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION_SETTINGS)
+  },
+  radio: {
+    load: () => ipcRenderer.invoke(IPC_CHANNELS.RADIO_LOAD),
+    save: (data) => ipcRenderer.invoke(IPC_CHANNELS.RADIO_SAVE, data)
+  },
+  browser: {
+    load: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_LOAD),
+    save: (data) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SAVE, data),
+    signOut: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SIGN_OUT),
+    selection: (id) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SELECTION, id),
+    onEvent: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, event: WebEvent): void => cb(event)
+      ipcRenderer.on(IPC_CHANNELS.BROWSER_EVENT, listener)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.BROWSER_EVENT, listener)
+    }
   }
 }
 

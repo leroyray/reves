@@ -1,3 +1,4 @@
+import { openLink } from '@/modules/browser/browserStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Filter, LayoutGrid, ListChecks, Play, Plus, Table2, Trash2, X } from 'lucide-react'
 import type { VaultFile } from '@shared/types'
@@ -894,7 +895,7 @@ function Value({
     )
   }
   if (/^https?:\/\/\S+$/i.test(text)) {
-    return act(text, () => window.reves.app.openUrl(text), 'text-accent hover:underline')
+    return act(text, () => openLink(text), 'text-accent hover:underline')
   }
   return <span className="break-words">{text}</span>
 }

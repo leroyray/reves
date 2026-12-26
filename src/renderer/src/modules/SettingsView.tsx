@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  Compass,
   FolderOpen,
   Home,
   Keyboard,
@@ -17,9 +18,11 @@ import {
 import { ACCENT_PRESETS, SPELLCHECK_LANGUAGES, type ThemeMode, type UiTheme } from '@shared/types'
 import { useAppStore } from '@/store/useAppStore'
 import { DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, formatDate } from '@/utils/templateText'
+import { SEARCH_ENGINES, type SearchEngine } from '@shared/browser'
+import { useBrowser } from './browser/browserStore'
 import { HotkeySettings } from './HotkeySettings'
 
-type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'hotkeys' | 'snippets' | 'about'
+type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'browser' | 'hotkeys' | 'snippets' | 'about'
 
 const FONT_UI_OPTIONS = [
   { label: 'Inter / System Sans', value: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" },
@@ -60,6 +63,21 @@ export function SettingsView(): JSX.Element {
   const createSnippet = useAppStore((s) => s.createSnippet)
   const toggleSnippet = useAppStore((s) => s.toggleSnippet)
   const prompt = useAppStore((s) => s.prompt)
+  const confirm = useAppStore((s) => s.confirm)
+  const notify = useAppStore((s) => s.notify)
+  const browser = useBrowser()
+
+  const signOutEverywhere = async (): Promise<void> => {
+    const sure = await confirm({
+      title: 'Sign out of every website?',
+      message: 'This removes the cookies and everything else websites have stored in Rêves. Your bookmarks and history stay.',
+      confirmLabel: 'Sign Out',
+      variant: 'warning'
+    })
+    if (!sure) return
+    const res = await window.reves.browser.signOut()
+    notify(res.ok ? 'You are signed out of every website in Rêves. Reload pages that are still open.' : (res.error ?? 'Could not sign out.'), res.ok ? 'success' : 'error')
+  }
 
   const [folders, setFolders] = useState<string[]>([])
   const [notePaths, setNotePaths] = useState<string[]>([])
@@ -78,6 +96,7 @@ export function SettingsView(): JSX.Element {
     { id: 'files', label: 'Files & Safety', icon: <Shield className="w-3.5 h-3.5" /> },
     { id: 'home', label: 'Home & Daily Notes', icon: <Home className="w-3.5 h-3.5" /> },
     { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-3.5 h-3.5" /> },
+    { id: 'browser', label: 'Browser', icon: <Compass className="w-3.5 h-3.5" /> },
     { id: 'hotkeys', label: 'Hotkeys', icon: <Keyboard className="w-3.5 h-3.5" /> },
     { id: 'snippets', label: 'CSS Snippets', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'about', label: 'About & Reset', icon: <Sliders className="w-3.5 h-3.5" /> }
@@ -186,7 +205,7 @@ export function SettingsView(): JSX.Element {
               </SettingRow>
               </>)}
 
-              <SettingRow label="Interface Font" description={settings.uiTheme === 'cyberpunk' ? 'Used for the text of your notes. Menus and panels use the monospace font.' : 'Font family used across menus, navigation, and panels.'}>
+              <SettingRow label="Interface Font" description="Font family used across menus, navigation, and panels.">
                 <select
                   value={settings.fontUi}
                   onChange={(e) => updateSettings({ fontUi: e.target.value })}
@@ -667,6 +686,59 @@ export function SettingsView(): JSX.Element {
                 their own format, such as <code>{'{{date:dddd, MMMM D}}'}</code>. Properties in a template are added to the
                 note's own, and values the note already has are kept.
               </p>
+            </>
+          )}
+
+          {section === 'browser' && (
+            <>
+              <Header title="Browser" description="Websites you open in Rêves. They cannot see your files or notes." />
+
+              <SettingRow label="Search Engine" description="Used when you type words instead of an address.">
+                <select
+                  aria-label="Search engine"
+                  value={browser.engine}
+                  onChange={(e) => useBrowser.setState({ engine: e.target.value as SearchEngine })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  {Object.entries(SEARCH_ENGINES).map(([id, { label }]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow label="Open Links from Notes in Rêves" description="Off opens them in your normal browser.">
+                <Toggle checked={browser.openLinks} onChange={(openLinks) => useBrowser.setState({ openLinks })} />
+              </SettingRow>
+
+              <SettingRow label="Keep History" description="Suggests pages you have seen before. Kept only on this computer.">
+                <Toggle checked={browser.keepHistory} onChange={(keepHistory) => useBrowser.setState({ keepHistory })} />
+              </SettingRow>
+
+              <SettingRow
+                label="Clear History"
+                description={browser.history.length === 1 ? '1 page is remembered.' : `${browser.history.length} pages are remembered.`}
+              >
+                <button
+                  type="button"
+                  disabled={browser.history.length === 0}
+                  onClick={() => useBrowser.setState({ history: [] })}
+                  className="px-2.5 py-1.5 rounded border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover disabled:opacity-40 transition-colors"
+                >
+                  Clear
+                </button>
+              </SettingRow>
+
+              <SettingRow label="Sign Out Everywhere" description="Websites keep you signed in after you close Rêves. This signs you out of all of them.">
+                <button
+                  type="button"
+                  onClick={() => void signOutEverywhere()}
+                  className="px-2.5 py-1.5 rounded border border-border-default text-xs text-status-danger hover:bg-status-dangerSoft transition-colors"
+                >
+                  Sign out
+                </button>
+              </SettingRow>
             </>
           )}
 

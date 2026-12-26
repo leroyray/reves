@@ -12,6 +12,8 @@ import { ModulePlaceholder } from '@/modules/ModulePlaceholder'
 import { SettingsView } from '@/modules/SettingsView'
 import { NotesHubView } from '@/modules/NotesHubView'
 import { GraphView } from '@/modules/GraphView'
+import { BrowserView } from '@/modules/browser/BrowserView'
+import { RadioView } from '@/modules/radio/RadioView'
 import { MusicView } from '@/modules/music/MusicView'
 import { DashboardView } from '@/modules/home/DashboardView'
 import { useDashboardStore } from '@/modules/home/dashboardStore'
@@ -202,6 +204,8 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
                     id={tab.moduleId}
                     className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-accent' : 'opacity-70'}`}
                   />
+                ) : tab.kind === 'web' ? (
+                  <ModuleIcon id="browser" className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-accent' : 'opacity-70'}`} />
                 ) : tab.kind === 'hub' ? (
                   <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-accent' : 'opacity-70'}`} />
                 ) : (
@@ -285,6 +289,8 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <ErrorBoundary key={activeTab.id} fallbackTitle="This file could not be displayed">
             <FilePreview filePath={activeTab.filePath} />
           </ErrorBoundary>
+        ) : activeTab.kind === 'web' ? (
+          <BrowserView key={activeTab.id} tab={activeTab} />
         ) : activeTab.kind === 'hub' && activeTab.hubId ? (
           <DashboardView key={activeTab.hubId} pageId={activeTab.hubId} />
         ) : activeTab.moduleId === 'home' ? (
@@ -297,6 +303,8 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <GraphView />
         ) : activeTab.moduleId === 'media' ? (
           <MusicView />
+        ) : activeTab.moduleId === 'radio' ? (
+          <RadioView />
         ) : activeTab.moduleId ? (
           <ModulePlaceholder moduleId={activeTab.moduleId} />
         ) : null}

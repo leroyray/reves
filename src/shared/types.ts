@@ -5,12 +5,15 @@ export type ModuleId =
   | 'media'
   | 'radio'
   | 'atlas'
-  | 'documents'
+  | 'browser'
   | 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
 /** The overall look. Cyberpunk is always dark and has its own colours. */
 export type UiTheme = 'default' | 'cyberpunk'
+/** `auto` follows the theme: Space in Cyberpunk, Simple in Default */
+export type GraphStyle = 'auto' | 'simple' | 'space' | 'ascii'
+export type GraphNodeSize = 'file' | 'links' | 'uniform'
 
 export type SortField = 'name' | 'modified' | 'size' | 'type'
 export type SortOrder = 'asc' | 'desc'
@@ -163,11 +166,13 @@ export interface FileInfo {
 
 export interface TabItem {
   id: string
-  kind: 'module' | 'file' | 'hub'
+  kind: 'module' | 'file' | 'hub' | 'web'
   title: string
   moduleId?: ModuleId
   hubId?: string
   filePath?: string
+  /** Address of a web page, or empty for a new one */
+  url?: string
   pinned?: boolean
 }
 
@@ -237,6 +242,10 @@ export interface AppSettings {
   /** Hotkeys the user has set, by command, such as "Alt+T" */
   hotkeys: Record<string, string>
   weekStartsMonday: boolean
+  graphStyle: GraphStyle
+  graphNodeSize: GraphNodeSize
+  /** Random notes shine for a moment, in the Space and ASCII styles */
+  graphGlitter: boolean
 }
 
 export interface AppConfig {
@@ -315,7 +324,7 @@ export const MODULES: ModuleDefinition[] = [
   {
     id: 'radio',
     label: 'Radio',
-    description: 'Internet radio streaming with categories, search, and local favorites.',
+    description: 'Internet radio from around the world, as a list or on a globe.',
     phase: 5,
     shortcut: 'Ctrl+5'
   },
@@ -327,10 +336,10 @@ export const MODULES: ModuleDefinition[] = [
     shortcut: 'Ctrl+6'
   },
   {
-    id: 'documents',
-    label: 'Documents',
-    description: 'Native PDF reader, image viewer, and Markdown-to-PDF export.',
-    phase: 4,
+    id: 'browser',
+    label: 'Browser',
+    description: 'Websites in tabs, with a note beside them.',
+    phase: 5,
     shortcut: 'Ctrl+7'
   },
   {
@@ -402,7 +411,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   templateDateFormat: '',
   templateTimeFormat: '',
   hotkeys: {},
-  weekStartsMonday: true
+  weekStartsMonday: true,
+  graphStyle: 'auto',
+  graphNodeSize: 'file',
+  graphGlitter: true
 }
 
 export function createDefaultLayout(): LayoutNode {

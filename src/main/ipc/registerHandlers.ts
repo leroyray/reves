@@ -14,6 +14,8 @@ import { WorkspaceService } from '../services/workspaceService'
 import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
 import { DashboardService, getDeviceLocation } from '../services/dashboardService'
+import { loadRadio, saveRadio } from '../services/radioService'
+import { loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
 
 const SettingsPatchSchema = z
   .object({
@@ -50,7 +52,10 @@ const SettingsPatchSchema = z
     templateDateFormat: z.string().max(80).optional(),
     templateTimeFormat: z.string().max(80).optional(),
     hotkeys: z.record(z.string().max(40), z.string().max(40)).optional(),
-    weekStartsMonday: z.boolean().optional()
+    weekStartsMonday: z.boolean().optional(),
+    graphStyle: z.enum(['auto', 'simple', 'space', 'ascii']).optional(),
+    graphNodeSize: z.enum(['file', 'links', 'uniform']).optional(),
+    graphGlitter: z.boolean().optional()
   })
   .strict()
 
@@ -454,6 +459,15 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.DEVICE_LOCATION_SETTINGS, async () =>
     wrap(async () => shell.openExternal('ms-settings:privacy-location'))
   )
+
+  ipcMain.handle(IPC_CHANNELS.RADIO_LOAD, async () => wrap(loadRadio))
+  ipcMain.handle(IPC_CHANNELS.RADIO_SAVE, async (_e, data: unknown) => wrap(async () => saveRadio(data)))
+
+  // Web browser
+  ipcMain.handle(IPC_CHANNELS.BROWSER_LOAD, async () => wrap(loadBrowser))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SAVE, async (_e, data: unknown) => wrap(async () => saveBrowser(data)))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SIGN_OUT, async () => wrap(signOutEverywhere))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SELECTION, async (_e, id: unknown) => wrap(async () => selectedText(z.number().int().parse(id))))
 
   // Knowledge Index, Links, Search & Graph (Phase 2)
   ipcMain.handle(IPC_CHANNELS.INDEX_SEARCH_ALL, async (_e, query: unknown, limit?: unknown) =>

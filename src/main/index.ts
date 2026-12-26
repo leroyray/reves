@@ -7,6 +7,9 @@ import { FileService, assertPathInsideRoot } from './services/fileService'
 import { WatcherService } from './services/watcherService'
 import { IndexService } from './services/indexService'
 import { isOwnRequest, serveLocalFile } from './services/mediaProtocol'
+import { serveRadioStream } from './services/radioService'
+import { allowWebPages, sendWebEvent, setUpWebSession } from './services/browserService'
+import { RADIO_HOST } from '@shared/radio'
 import { registerIpcHandlers } from './ipc/registerHandlers'
 
 // Register custom local-file protocol before app is ready
@@ -17,6 +20,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      corsEnabled: true, // Filters and waveforms read pixels and sound
       stream: true
     }
   }
@@ -27,6 +31,7 @@ let mainWindow: BrowserWindow | null = null
 function openWebUrl(url: string): void {
   if (/^(https?|mailto):/i.test(url)) shell.openExternal(url).catch(() => {})
 }
+const tellBrowser = sendWebEvent(() => mainWindow)
 const configService = new ConfigService()
 const workspaceService = new WorkspaceService()
 const fileService = new FileService()
@@ -71,9 +76,12 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       plugins: true, // Built-in PDF viewer
+      webviewTag: true, // Web pages, each checked in allowWebPages
       spellcheck: settings.spellcheckEnabled
     }
   })
+
+  allowWebPages(mainWindow, () => configService.getSettings(), tellBrowser)
 
   // Configure spellchecker languages
   try {
@@ -183,6 +191,7 @@ if (!gotSingleInstanceLock) {
     protocol.handle('reves-file', (request) => {
       try {
         const parsed = new URL(request.url)
+        if (parsed.host === RADIO_HOST) return serveRadioStream(parsed.searchParams.get('url') ?? '')
         const rawPath = parsed.searchParams.get('path') ?? ''
         if (!rawPath) {
           return new Response('Missing file path', { status: 400 })
@@ -205,6 +214,8 @@ if (!gotSingleInstanceLock) {
         return new Response('Invalid request', { status: 400 })
       }
     })
+
+    setUpWebSession(configService.getSettings(), tellBrowser)
 
     registerIpcHandlers(
       () => mainWindow,
