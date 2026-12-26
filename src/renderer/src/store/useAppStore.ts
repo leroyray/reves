@@ -9,6 +9,7 @@ import {
   type CssSnippet,
   type FileNode,
   type LayoutNode,
+  type MentionHit,
   type ModuleId,
   type SearchResult,
   type TabItem,
@@ -16,6 +17,7 @@ import {
   type WorkspaceMetadata
 } from '@shared/types'
 import { isMarkdownPath, isSamePath, normalizePath, sortFileNodes } from '@shared/utils'
+import { useDashboardStore } from '@/modules/home/dashboardStore'
 import { flushAll, registerFlusher } from '@/utils/flushRegistry'
 import {
   addOrFocusTab,
@@ -80,6 +82,9 @@ interface AppState {
   dirCache: Record<string, FileNode[]>
   selectedPath: string | null
   searchQuery: string
+  /** Files that mention the search words, most mentions first */
+  searchHits: MentionHit[]
+  /** Folders and files found by name only */
   searchResults: SearchResult[]
   isSearching: boolean
   isLoadingTree: boolean
@@ -127,6 +132,8 @@ interface AppState {
   setSearchQuery: (query: string) => Promise<void>
   createFileInFolder: (parentDir: string, defaultName?: string) => Promise<void>
   createNote: () => Promise<void>
+  /** Writes a note and opens it. With `numbered`, a taken name becomes "Name 2" instead of an error. */
+  createNoteAt: (dir: string, name: string, content: string, numbered?: boolean) => Promise<boolean>
   /** True once for a note that was created moments ago. */
   takeFreshNote: (filePath: string) => boolean
   createFolderInFolder: (parentDir: string, defaultName?: string) => Promise<void>
@@ -141,6 +148,8 @@ interface AppState {
 
   // Tabs & Layout
   openModule: (moduleId: ModuleId, paneId?: string) => void
+  openHub: (hubId: string, title: string) => void
+  closeHubTabs: (hubId: string) => void
   openTag: (tag: string) => void
   openFileTab: (filePath: string, title?: string, paneId?: string) => void
   openOrCreateNoteByLink: (rawTarget: string, fromFilePath?: string, paneId?: string) => Promise<void>
@@ -227,6 +236,21 @@ function removePathPrefix(list: string[], deletedPath: string): string[] {
   })
 }
 
+/** Home, hubs, and the daily note and template folders keep pointing at things that were renamed or moved. */
+function remapSettingsAndHome(oldPath: string, newPath: string): void {
+  useDashboardStore.getState().remapPath(oldPath, newPath)
+  const { activeWorkspace, config, updateSettings } = useAppStore.getState()
+  const patch: Partial<AppSettings> = {}
+  for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder'] as const) {
+    const value = config.settings[key]
+    if (!activeWorkspace || !value) continue
+    const [next] = remapPathList([joinPath(activeWorkspace.path, value)], oldPath, newPath)
+    const relative = normalizePath(next).slice(normalizePath(activeWorkspace.path).length + 1)
+    if (relative !== value) patch[key] = relative
+  }
+  if (Object.keys(patch).length > 0) void updateSettings(patch)
+}
+
 export const useAppStore = create<AppState>((set, get) => ({
   initialized: false,
   config: {
@@ -244,6 +268,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   dirCache: {},
   selectedPath: null,
   searchQuery: '',
+  searchHits: [],
   searchResults: [],
   isSearching: false,
   isLoadingTree: false,
@@ -589,24 +614,50 @@ export const useAppStore = create<AppState>((set, get) => ({
     await get().createFileInFolder(dir)
   },
 
+  createNoteAt: async (dir, name, content, numbered = false) => {
+    const stem = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/, '').trim() || 'Untitled'
+    let filePath = joinPath(dir, `${stem}.md`)
+    for (let n = 2; numbered && (await window.reves.fs.exists(filePath)).data; n++) {
+      filePath = joinPath(dir, `${stem} ${n}.md`)
+    }
+    const res = await window.reves.fs.writeFileText(filePath, content, false)
+    if (!res.ok) {
+      get().notify(res.error ?? `Could not create "${stem}".`, 'error')
+      return false
+    }
+    await get().refreshDirectory(dir)
+    freshNotePath = filePath
+    get().openFileTab(filePath)
+    get().notify(`Created "${getBaseName(filePath).replace(/\.md$/, '')}"`, 'success')
+    return true
+  },
+
   setSelectedPath: (path) => set({ selectedPath: path }),
 
   setSearchQuery: async (query) => {
     set({ searchQuery: query })
     const ws = get().activeWorkspace
     if (!ws || !query.trim()) {
-      set({ searchResults: [], isSearching: false })
+      set({ searchHits: [], searchResults: [], isSearching: false })
       return
     }
     set({ isSearching: true })
-    const res = await window.reves.fs.search(ws.path, query, get().config.settings.showHiddenFiles)
+    // Wait for a pause in typing before searching the text of every file
+    await new Promise((resolve) => setTimeout(resolve, 140))
+    if (get().searchQuery !== query) return
+    const [res, mentions] = await Promise.all([
+      window.reves.fs.search(ws.path, query, get().config.settings.showHiddenFiles),
+      window.reves.index.searchAll(query, 200)
+    ])
     // Guard against stale query responses
     if (get().searchQuery !== query) return
-    if (res.ok && res.data) {
-      set({ searchResults: res.data, isSearching: false })
-    } else {
-      set({ isSearching: false })
-    }
+    const searchHits = mentions.data?.hits ?? []
+    const found = new Set(searchHits.map((h) => h.path.toLowerCase()))
+    set({
+      searchHits,
+      searchResults: (res.data ?? []).filter((r) => !found.has(r.path.toLowerCase())),
+      isSearching: false
+    })
   },
 
   createFileInFolder: async (parentDir, defaultName = 'Untitled') => {
@@ -739,6 +790,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       layout: updateTabPathsAfterRename(metadata.layout, targetPath, res.data.path)
     }
     set({ metadata: nextMetadata, selectedPath: res.data.path })
+    remapSettingsAndHome(targetPath, res.data.path)
     scheduleSaveMetadata(ws, nextMetadata)
     await get().refreshDirectory(parentDir)
     get().notify(`Renamed to "${res.data.name}"`, 'success')
@@ -836,6 +888,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       layout: updateTabPathsAfterRename(metadata.layout, sourcePath, res.data.path)
     }
     set({ metadata: nextMetadata, selectedPath: res.data.path })
+    remapSettingsAndHome(sourcePath, res.data.path)
     scheduleSaveMetadata(ws, nextMetadata)
     await Promise.all([
       get().refreshDirectory(sourceParent),
@@ -912,6 +965,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     set({ metadata: nextMetadata })
     scheduleSaveMetadata(ws, nextMetadata)
+  },
+
+  openHub: (hubId, title) => {
+    const { metadata, activeWorkspace } = get()
+    const tab: TabItem = { id: genId('tab'), kind: 'hub', title, hubId }
+    const res = addOrFocusTab(metadata.layout, metadata.activePaneId, tab)
+    const nextMetadata = { ...metadata, layout: res.layout, activePaneId: res.activePaneId }
+    set({ metadata: nextMetadata })
+    scheduleSaveMetadata(activeWorkspace, nextMetadata)
+  },
+
+  closeHubTabs: (hubId) => {
+    for (const pane of getAllLeafPanes(get().metadata.layout)) {
+      for (const tab of pane.tabs) if (tab.hubId === hubId) get().closeTab(pane.id, tab.id)
+    }
   },
 
   openTag: (tag) => {

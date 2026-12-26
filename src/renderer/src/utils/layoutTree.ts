@@ -65,6 +65,7 @@ export function addOrFocusTab(
     if (tab.kind === 'module' && t.kind === 'module') {
       return t.moduleId === tab.moduleId
     }
+    if (tab.kind === 'hub' && t.kind === 'hub') return t.hubId === tab.hubId
     if (tab.kind === 'file' && t.kind === 'file' && tab.filePath && t.filePath) {
       return isSamePath(t.filePath, tab.filePath)
     }

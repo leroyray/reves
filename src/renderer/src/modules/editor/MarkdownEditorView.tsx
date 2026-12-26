@@ -27,6 +27,7 @@ import {
   Heading2,
   Heading3,
   Italic,
+  LayoutTemplate,
   Link2,
   List,
   ListOrdered,
@@ -45,8 +46,11 @@ import {
 import type { BacklinkEntry, EditorViewMode, VaultFile } from '@shared/types'
 import { displayFileName, isSamePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
+import { registerEditor } from '@/utils/activeEditor'
+import { planTemplateInsert } from '@/utils/templateText'
 import { registerFlusher } from '@/utils/flushRegistry'
 import { ImageLightbox, type LightboxImage } from '@/components/ImageLightbox'
+import { runCommand } from './templates'
 import { getEmbedKind, parseBannerSource, splitFrontmatter } from './embedUtils'
 import { createLivePreviewExtension } from './livePreviewExtension'
 import { NoteBanner, ReadingView } from './ReadingView'
@@ -102,6 +106,9 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
 
   const editorHostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  /** Waits for the editor when something is added while reading */
+  const pendingInsertRef = useRef<{ text: string; kind: 'text' | 'template' } | null>(null)
   const modeCompartmentRef = useRef(new Compartment())
   const lineNumCompartmentRef = useRef(new Compartment())
   const spellcheckCompartmentRef = useRef(new Compartment())
@@ -245,6 +252,43 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
 
   const vaultFilesRef = useRef<VaultFile[]>([])
 
+  const insertIntoView = useCallback((view: EditorView, text: string, kind: 'text' | 'template') => {
+    const doc = view.state.doc.toString()
+    const { from, to } = view.state.selection.main
+    const { changes, cursor } =
+      kind === 'template'
+        ? planTemplateInsert(doc, text, from, to)
+        : { changes: [{ from, to, insert: text }], cursor: from + text.length }
+    view.dispatch({
+      changes,
+      selection: { anchor: cursor },
+      scrollIntoView: true,
+      userEvent: 'input',
+      // Live hides the properties and guards them against edits, but a template may add to them
+      filter: kind !== 'template'
+    })
+    // After a closing dialog has given the focus back
+    setTimeout(() => view.focus())
+  }, [])
+
+  // Let hotkeys and the template list reach this note
+  useEffect(
+    () =>
+      registerEditor({
+        filePath,
+        root: () => rootRef.current,
+        insert: (text, kind) => {
+          if (viewRef.current) {
+            insertIntoView(viewRef.current, text, kind)
+            return
+          }
+          pendingInsertRef.current = { text, kind }
+          setMode('live')
+        }
+      }),
+    [filePath, insertIntoView]
+  )
+
   // Mount CodeMirror 6 when in edit modes
   useEffect(() => {
     if (loading || mode === 'reading' || !editorHostRef.current) return
@@ -366,11 +410,19 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
     })
     viewRef.current = view
 
+    const pending = pendingInsertRef.current
+    if (pending) {
+      pendingInsertRef.current = null
+      // There was no cursor while reading, so it goes at the end
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+      insertIntoView(view, pending.text, pending.kind)
+    }
+
     return () => {
       view.destroy()
       viewRef.current = null
     }
-  }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink, openImage])
+  }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink, openImage, insertIntoView])
 
   // Apply editor settings without recreating the editor
   useEffect(() => {
@@ -442,8 +494,11 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
     )
   }
 
+  const templateKeys = settings.hotkeys?.['insert-template']
+
   return (
     <div
+      ref={rootRef}
       className="h-full flex flex-col overflow-hidden bg-bg-surface"
       onDragOver={(e) => {
         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
@@ -624,6 +679,9 @@ export function MarkdownEditorView({ filePath }: MarkdownEditorViewProps): JSX.E
             <Minus className="w-3.5 h-3.5" />
           </ToolbarBtn>
           <Sep />
+          <ToolbarBtn title={`Insert Template${templateKeys ? ` (${templateKeys})` : ''}`} onClick={() => runCommand('insert-template')}>
+            <LayoutTemplate className="w-3.5 h-3.5" />
+          </ToolbarBtn>
           <ToolbarBtn title="Attach Image or File" onClick={() => fileInputRef.current?.click()}>
             <Paperclip className="w-3.5 h-3.5" />
           </ToolbarBtn>

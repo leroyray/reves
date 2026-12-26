@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import path from 'path'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/channels'
 import type {
@@ -12,9 +13,11 @@ import { FileService } from '../services/fileService'
 import { WorkspaceService } from '../services/workspaceService'
 import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
+import { DashboardService, getDeviceLocation } from '../services/dashboardService'
 
 const SettingsPatchSchema = z
   .object({
+    uiTheme: z.enum(['default', 'cyberpunk']).optional(),
     theme: z.enum(['dark', 'light', 'system']).optional(),
     accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
     fontUi: z.string().min(1).max(300).optional(),
@@ -39,7 +42,15 @@ const SettingsPatchSchema = z
     autoSaveDelayMs: z.number().min(300).max(10000).optional(),
     editorLineNumbers: z.boolean().optional(),
     spellcheckEnabled: z.boolean().optional(),
-    spellcheckLanguages: z.array(z.string()).optional()
+    spellcheckLanguages: z.array(z.string()).optional(),
+    clock24h: z.boolean().optional(),
+    dailyNoteFolder: z.string().nullable().optional(),
+    dailyNoteTemplate: z.string().optional(),
+    templateFolder: z.string().optional(),
+    templateDateFormat: z.string().max(80).optional(),
+    templateTimeFormat: z.string().max(80).optional(),
+    hotkeys: z.record(z.string().max(40), z.string().max(40)).optional(),
+    weekStartsMonday: z.boolean().optional()
   })
   .strict()
 
@@ -294,6 +305,8 @@ export function registerIpcHandlers(
       const root = requireActiveRoot()
       const target = z.string().min(1).parse(targetPath)
       const name = z.string().min(1).parse(newName)
+      // Which links point here can only be worked out while the old name still exists
+      indexService.captureLinksTo(target)
       return fileService.rename(root, target, name)
     })
   )
@@ -404,7 +417,55 @@ export function registerIpcHandlers(
     })
   )
 
+  // Home dashboard (Phase 3)
+  const dashboardService = new DashboardService()
+  const requireWorkspaceRoot = (value: unknown): string => {
+    const wanted = path.resolve(z.string().min(1).parse(value)).toLowerCase()
+    const root = configService.getWorkspaceRoots().find((r) => r.toLowerCase() === wanted)
+    if (!root) throw new Error('Unknown workspace.')
+    return root
+  }
+
+  ipcMain.handle(IPC_CHANNELS.DASHBOARD_LOAD, async (_e, workspacePath: unknown) =>
+    wrap(async () => dashboardService.load(requireWorkspaceRoot(workspacePath)))
+  )
+
+  ipcMain.handle(IPC_CHANNELS.DASHBOARD_SAVE, async (_e, workspacePath: unknown, data: unknown) =>
+    wrap(async () => {
+      const valid = z.object({ version: z.literal(1), home: z.object({}).passthrough() }).passthrough()
+      await dashboardService.save(requireWorkspaceRoot(workspacePath), valid.parse(data))
+    })
+  )
+
+  ipcMain.handle(IPC_CHANNELS.DASHBOARD_PICK_IMAGE, async () => {
+    const result = await dialog.showOpenDialog(getWindow() ?? undefined!, {
+      title: 'Choose an image',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'svg'] }
+      ]
+    })
+    if (result.canceled || result.filePaths.length === 0) return { ok: false, cancelled: true }
+    return wrap(async () => dashboardService.importImage(requireActiveRoot(), result.filePaths[0]))
+  })
+
+  ipcMain.handle(IPC_CHANNELS.DEVICE_LOCATION, async () => wrap(getDeviceLocation))
+
+  ipcMain.handle(IPC_CHANNELS.DEVICE_LOCATION_SETTINGS, async () =>
+    wrap(async () => shell.openExternal('ms-settings:privacy-location'))
+  )
+
   // Knowledge Index, Links, Search & Graph (Phase 2)
+  ipcMain.handle(IPC_CHANNELS.INDEX_SEARCH_ALL, async (_e, query: unknown, limit?: unknown) =>
+    wrap(async () =>
+      indexService.searchMentions(z.string().parse(query), typeof limit === 'number' ? limit : 60)
+    )
+  )
+
+  ipcMain.handle(IPC_CHANNELS.INDEX_LIST_SONGS, async () => wrap(async () => indexService.listSongs()))
+
+  ipcMain.handle(IPC_CHANNELS.INDEX_STATS, async () => wrap(async () => indexService.getStats()))
+
   ipcMain.handle(IPC_CHANNELS.INDEX_REBUILD, async () =>
     wrap(async () => {
       const root = requireActiveRoot()

@@ -9,6 +9,8 @@ export type ModuleId =
   | 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
+/** The overall look. Cyberpunk is always dark and has its own colours. */
+export type UiTheme = 'default' | 'cyberpunk'
 
 export type SortField = 'name' | 'modified' | 'size' | 'type'
 export type SortOrder = 'asc' | 'desc'
@@ -65,6 +67,34 @@ export interface VaultSearchHit {
   tags: string[]
   score: number
   snippet: string
+}
+
+export type SearchKind = 'note' | 'image' | 'pdf' | 'base' | 'other'
+
+/** A file found by the vault search, ranked by how often the words appear in it. */
+export interface MentionHit {
+  path: string
+  relativePath: string
+  name: string
+  ext: string
+  folder: string
+  kind: SearchKind
+  mentions: number
+  snippet: string
+  modifiedAt: number
+}
+
+export interface MentionResults {
+  hits: MentionHit[]
+  total: number
+  /** PDFs whose text has not been read yet */
+  pendingPdfs: number
+}
+
+export interface VaultStats {
+  notes: number
+  openTasks: number
+  doneTasks: number
 }
 
 export interface GraphNode {
@@ -133,9 +163,10 @@ export interface FileInfo {
 
 export interface TabItem {
   id: string
-  kind: 'module' | 'file'
+  kind: 'module' | 'file' | 'hub'
   title: string
   moduleId?: ModuleId
+  hubId?: string
   filePath?: string
   pinned?: boolean
 }
@@ -167,6 +198,7 @@ export interface WorkspaceMetadata {
 }
 
 export interface AppSettings {
+  uiTheme: UiTheme
   theme: ThemeMode
   accentColor: string
   fontUi: string
@@ -192,6 +224,19 @@ export interface AppSettings {
   editorLineNumbers: boolean
   spellcheckEnabled: boolean
   spellcheckLanguages: string[]
+  clock24h: boolean
+  /** Folder for daily notes, relative to the workspace. Null until the user picks one. */
+  dailyNoteFolder: string | null
+  /** Note used as the starting text of a daily note, relative to the workspace. */
+  dailyNoteTemplate: string
+  /** Folder whose notes are templates, relative to the workspace. Empty until the user picks one. */
+  templateFolder: string
+  /** How {{date}} and {{time}} are written in templates. Empty uses the standard format. */
+  templateDateFormat: string
+  templateTimeFormat: string
+  /** Hotkeys the user has set, by command, such as "Alt+T" */
+  hotkeys: Record<string, string>
+  weekStartsMonday: boolean
 }
 
 export interface AppConfig {
@@ -262,8 +307,8 @@ export const MODULES: ModuleDefinition[] = [
   },
   {
     id: 'media',
-    label: 'Media Library',
-    description: 'Local audio and video player with playlists, metadata, and subtitles.',
+    label: 'Music',
+    description: 'Plays the audio embedded in your notes, listed by your bases.',
     phase: 5,
     shortcut: 'Ctrl+4'
   },
@@ -324,6 +369,7 @@ export const ACCENT_PRESETS = [
 ]
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  uiTheme: 'default',
   theme: 'dark',
   accentColor: '#7c8cf5',
   fontUi: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif",
@@ -348,7 +394,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSaveDelayMs: 900,
   editorLineNumbers: false,
   spellcheckEnabled: true,
-  spellcheckLanguages: ['en-US', 'fr']
+  spellcheckLanguages: ['en-US', 'fr'],
+  clock24h: true,
+  dailyNoteFolder: null,
+  dailyNoteTemplate: '',
+  templateFolder: '',
+  templateDateFormat: '',
+  templateTimeFormat: '',
+  hotkeys: {},
+  weekStartsMonday: true
 }
 
 export function createDefaultLayout(): LayoutNode {

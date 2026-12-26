@@ -1,3 +1,4 @@
+import { LINK_INNER } from '@shared/utils'
 import MarkdownIt from 'markdown-it'
 import { parseEmbedSpec, parseImageSpec, sanitizeHtml, type ParsedEmbed } from './embedUtils'
 
@@ -20,9 +21,11 @@ function mathHtml(tex: string, display: boolean): string {
   return `<span class="reves-math" data-tex="${esc(tex)}"${display ? ' data-display="1"' : ''}></span>`
 }
 
+const WIKI_RE = new RegExp(String.raw`^(!?)\[\[(${LINK_INNER})\]\]`)
+
 // ![[embed]] and [[link]]
 md.inline.ruler.before('link', 'reves_wiki', (state, silent) => {
-  const match = /^(!?)\[\[([^\]\n]+)\]\]/.exec(state.src.slice(state.pos, state.pos + 1000))
+  const match = WIKI_RE.exec(state.src.slice(state.pos, state.pos + 1000))
   if (!match) return false
   if (!silent) {
     const token = state.push(match[1] ? 'reves_embed' : 'reves_wikilink', '', 0)

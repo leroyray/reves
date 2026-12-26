@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
   FolderOpen,
+  Home,
+  Keyboard,
+  LayoutTemplate,
   FolderRoot,
   Palette,
   Plus,
@@ -11,10 +14,12 @@ import {
   Sparkles,
   Trash2
 } from 'lucide-react'
-import { ACCENT_PRESETS, SPELLCHECK_LANGUAGES, type ThemeMode } from '@shared/types'
+import { ACCENT_PRESETS, SPELLCHECK_LANGUAGES, type ThemeMode, type UiTheme } from '@shared/types'
 import { useAppStore } from '@/store/useAppStore'
+import { DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, formatDate } from '@/utils/templateText'
+import { HotkeySettings } from './HotkeySettings'
 
-type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'snippets' | 'about'
+type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'hotkeys' | 'snippets' | 'about'
 
 const FONT_UI_OPTIONS = [
   { label: 'Inter / System Sans', value: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" },
@@ -28,6 +33,11 @@ const FONT_MONO_OPTIONS = [
   { label: 'Cascadia Code', value: "'Cascadia Code', Consolas, monospace" },
   { label: 'Consolas', value: 'Consolas, monospace' },
   { label: 'System Monospace', value: 'ui-monospace, monospace' }
+]
+
+const UI_THEMES: Array<{ id: UiTheme; label: string; description: string }> = [
+  { id: 'default', label: 'Default', description: 'Clean and quiet, dark or light' },
+  { id: 'cyberpunk', label: 'Cyberpunk', description: 'Glowing characters in purple and pink' }
 ]
 
 export function SettingsView(): JSX.Element {
@@ -52,8 +62,10 @@ export function SettingsView(): JSX.Element {
   const prompt = useAppStore((s) => s.prompt)
 
   const [folders, setFolders] = useState<string[]>([])
+  const [notePaths, setNotePaths] = useState<string[]>([])
   useEffect(() => {
-    if (section !== 'files' || !activeWorkspace) return
+    if (!['files', 'home', 'templates'].includes(section) || !activeWorkspace) return
+    window.reves.index.listNotes().then((res) => setNotePaths((res.data ?? []).map((n) => n.relativePath).sort()))
     window.reves.index.listFolders().then((res) => {
       if (res.ok && res.data) setFolders(res.data)
     })
@@ -64,6 +76,9 @@ export function SettingsView(): JSX.Element {
     { id: 'appearance', label: 'Appearance', icon: <Palette className="w-3.5 h-3.5" /> },
     { id: 'workspaces', label: 'Workspaces', icon: <FolderRoot className="w-3.5 h-3.5" /> },
     { id: 'files', label: 'Files & Safety', icon: <Shield className="w-3.5 h-3.5" /> },
+    { id: 'home', label: 'Home & Daily Notes', icon: <Home className="w-3.5 h-3.5" /> },
+    { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-3.5 h-3.5" /> },
+    { id: 'hotkeys', label: 'Hotkeys', icon: <Keyboard className="w-3.5 h-3.5" /> },
     { id: 'snippets', label: 'CSS Snippets', icon: <Sparkles className="w-3.5 h-3.5" /> },
     { id: 'about', label: 'About & Reset', icon: <Sliders className="w-3.5 h-3.5" /> }
   ]
@@ -97,7 +112,34 @@ export function SettingsView(): JSX.Element {
             <>
               <Header title="Appearance" description="Customize the look, theme, accent color, and typography of Rêves." />
 
-              <SettingRow label="Theme" description="Choose dark mode (default), light mode, or follow your OS.">
+              <SettingRow label="Theme" description="The overall look. Your pictures and other settings stay the same.">
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Theme">
+                  {UI_THEMES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-pressed={(settings.uiTheme ?? 'default') === t.id}
+                      onClick={() => updateSettings({ uiTheme: t.id })}
+                      className={`w-36 p-2 rounded-md border text-left transition-colors ${
+                        (settings.uiTheme ?? 'default') === t.id
+                          ? 'border-accent bg-accent-soft'
+                          : 'border-border-default hover:border-border-strong'
+                      }`}
+                    >
+                      <span className={`theme-sample theme-sample-${t.id}`} aria-hidden="true" />
+                      <span className="block mt-1.5 text-xs font-medium text-fg-primary">{t.label}</span>
+                      <span className="block text-2xs text-fg-muted">{t.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </SettingRow>
+
+              {settings.uiTheme === 'cyberpunk' ? (
+                <p className="text-xs text-fg-muted">
+                  Cyberpunk is always dark and has its own colors. Your color mode and accent color return with the Default theme.
+                </p>
+              ) : (<>
+              <SettingRow label="Color mode" description="Choose dark mode (default), light mode, or follow your OS.">
                 <div className="flex rounded-md border border-border-default overflow-hidden bg-bg-input">
                   {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => (
                     <button
@@ -142,8 +184,9 @@ export function SettingsView(): JSX.Element {
                   />
                 </div>
               </SettingRow>
+              </>)}
 
-              <SettingRow label="Interface Font" description="Font family used across menus, navigation, and panels.">
+              <SettingRow label="Interface Font" description={settings.uiTheme === 'cyberpunk' ? 'Used for the text of your notes. Menus and panels use the monospace font.' : 'Font family used across menus, navigation, and panels.'}>
                 <select
                   value={settings.fontUi}
                   onChange={(e) => updateSettings({ fontUi: e.target.value })}
@@ -468,6 +511,169 @@ export function SettingsView(): JSX.Element {
                   onChange={(checked) => updateSettings({ editorLineNumbers: checked })}
                 />
               </SettingRow>
+            </>
+          )}
+
+          {section === 'home' && (
+            <>
+              <Header
+                title="Home & Daily Notes"
+                description="Clock, calendar and where daily notes are kept. Banner, widgets and weather are set on the Home page itself."
+              />
+
+              <SettingRow label="24-Hour Clock" description="Off shows 12-hour time with AM and PM.">
+                <Toggle
+                  checked={settings.clock24h}
+                  onChange={(checked) => updateSettings({ clock24h: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow label="Week Starts on Monday" description="Off starts calendars and habits on Sunday.">
+                <Toggle
+                  checked={settings.weekStartsMonday}
+                  onChange={(checked) => updateSettings({ weekStartsMonday: checked })}
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Daily Note Folder"
+                description="Clicking a date in the calendar creates YYYY-MM-DD here, or opens it if it exists."
+              >
+                <select
+                  aria-label="Daily note folder"
+                  value={settings.dailyNoteFolder ?? '\0'}
+                  onChange={(e) =>
+                    updateSettings({ dailyNoteFolder: e.target.value === '\0' ? null : e.target.value })
+                  }
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value={'\0'}>Not set (ask me)</option>
+                  <option value="">Workspace root</option>
+                  {settings.dailyNoteFolder && !folders.includes(settings.dailyNoteFolder) && (
+                    <option value={settings.dailyNoteFolder}>{settings.dailyNoteFolder} (not found)</option>
+                  )}
+                  {folders.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow
+                label="Daily Note Template"
+                description="A note copied into each new daily note. {{date}}, {{time}} and {{title}} are filled in."
+              >
+                <select
+                  aria-label="Daily note template"
+                  value={settings.dailyNoteTemplate}
+                  onChange={(e) => updateSettings({ dailyNoteTemplate: e.target.value })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="">None</option>
+                  {settings.dailyNoteTemplate && !notePaths.includes(settings.dailyNoteTemplate) && (
+                    <option value={settings.dailyNoteTemplate}>{settings.dailyNoteTemplate} (not found)</option>
+                  )}
+                  {notePaths.map((n) => (
+                    <option key={n} value={n}>
+                      {n.replace(/\.md$/i, '')}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+            </>
+          )}
+
+          {section === 'templates' && (
+            <>
+              <Header
+                title="Templates"
+                description="Notes you can insert into other notes. Any note in the template folder is a template."
+              />
+
+              <SettingRow
+                label="Template Folder"
+                description="Where your templates are kept. Folders inside it count too."
+              >
+                <select
+                  aria-label="Template folder"
+                  value={settings.templateFolder}
+                  onChange={(e) => updateSettings({ templateFolder: e.target.value })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="">Not set</option>
+                  {settings.templateFolder && !folders.includes(settings.templateFolder) && (
+                    <option value={settings.templateFolder}>{settings.templateFolder} (not found)</option>
+                  )}
+                  {folders.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow
+                label="Date Format"
+                description={`How {{date}} is written. Now: ${formatDate(new Date(), settings.templateDateFormat || DEFAULT_DATE_FORMAT)}`}
+              >
+                <input
+                  type="text"
+                  aria-label="Date Format"
+                  value={settings.templateDateFormat}
+                  maxLength={80}
+                  placeholder={DEFAULT_DATE_FORMAT}
+                  spellCheck={false}
+                  onChange={(e) => updateSettings({ templateDateFormat: e.target.value })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Time Format"
+                description={`How {{time}} is written. Now: ${formatDate(new Date(), settings.templateTimeFormat || DEFAULT_TIME_FORMAT)}`}
+              >
+                <input
+                  type="text"
+                  aria-label="Time Format"
+                  value={settings.templateTimeFormat}
+                  maxLength={80}
+                  placeholder={DEFAULT_TIME_FORMAT}
+                  spellCheck={false}
+                  onChange={(e) => updateSettings({ templateTimeFormat: e.target.value })}
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                />
+              </SettingRow>
+
+              <SettingRow
+                label="Hotkey"
+                description={
+                  settings.hotkeys?.['insert-template']
+                    ? `${settings.hotkeys['insert-template']} opens your templates while a note is open.`
+                    : 'No hotkey opens your templates yet. You can also use the template button above a note.'
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => setSection('hotkeys')}
+                  className="px-2.5 py-1.5 rounded border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover transition-colors"
+                >
+                  Open Hotkeys
+                </button>
+              </SettingRow>
+
+              <p className="text-xs text-fg-muted leading-relaxed">
+                Templates can contain <code>{'{{title}}'}</code>, <code>{'{{date}}'}</code> and <code>{'{{time}}'}</code>, or
+                their own format, such as <code>{'{{date:dddd, MMMM D}}'}</code>. Properties in a template are added to the
+                note's own, and values the note already has are kept.
+              </p>
+            </>
+          )}
+
+          {section === 'hotkeys' && (
+            <>
+              <Header title="Hotkeys" description="Choose the keys that run a command, from anywhere in a note." />
+              <HotkeySettings />
             </>
           )}
 

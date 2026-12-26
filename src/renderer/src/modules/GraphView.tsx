@@ -22,6 +22,8 @@ import type { GraphData, GraphNode } from '@shared/types'
 import { isMarkdownPath, NO_TAGS } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { findLeafPane } from '@/utils/layoutTree'
+import { clusterNodes, glowSprite, useAccent, useCyber } from '@/theme/cyber'
+import { forceScatter, GOLDEN_ANGLE, linkedIds, onlyFor } from '@/utils/scatterForce'
 
 interface SimNode extends SimulationNodeDatum, GraphNode {
   radius: number
@@ -31,7 +33,7 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   target: string | SimNode
 }
 
-const DEFAULT_PHYSICS = { repel: 260, distance: 60, gravity: 0.05 }
+const DEFAULT_PHYSICS = { repel: 260, distance: 60, gravity: 0.09 }
 
 /** Bigger files get bigger nodes. Logarithmic, so one huge PDF does not dwarf every note. */
 function nodeRadius(node: GraphNode): number {
@@ -51,14 +53,17 @@ const nodeFade = (radiusOnScreen: number): number => 0.2 + 0.8 * ramp(radiusOnSc
 /** File names fade in over this zoom range */
 const nameFade = (zoom: number): number => ramp(zoom, 0.75, 1.1)
 
-export function GraphView(): JSX.Element {
+/** `compact` is the dashboard widget: no controls, and scrolling only zooms once the graph is clicked. */
+export function GraphView({ compact = false }: { compact?: boolean }): JSX.Element {
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
   const indexRevision = useAppStore((s) => s.indexRevision)
   const layout = useAppStore((s) => s.metadata.layout)
   const activePaneId = useAppStore((s) => s.metadata.activePaneId)
-  const accentColor = useAppStore((s) => s.config.settings.accentColor)
+  const accentColor = useAccent()
+  const cyber = useCyber()
   const theme = useAppStore((s) => s.config.settings.theme)
   const openFileTab = useAppStore((s) => s.openFileTab)
+  const openModule = useAppStore((s) => s.openModule)
   const openOrCreateNoteByLink = useAppStore((s) => s.openOrCreateNoteByLink)
 
   const [graphData, setGraphData] = useState<GraphData>({
@@ -77,7 +82,7 @@ export function GraphView(): JSX.Element {
   const [selectedFolder, setSelectedFolder] = useState('')
   const [selectedExt, setSelectedExt] = useState('')
   const [showUnresolved, setShowUnresolved] = useState(true)
-  const [showControls, setShowControls] = useState(true)
+  const [showControls, setShowControls] = useState(!compact)
 
   // Physics sliders
   const [repelForce, setRepelForce] = useState(DEFAULT_PHYSICS.repel)
@@ -91,9 +96,12 @@ export function GraphView(): JSX.Element {
   const simRef = useRef<Simulation<SimNode, SimLink> | null>(null)
   const nodesRef = useRef<SimNode[]>([])
   const linksRef = useRef<SimLink[]>([])
+  /** Colours by cluster, for the Cyberpunk theme */
+  const clustersRef = useRef<ReturnType<typeof clusterNodes> | null>(null)
   const hoveredRef = useRef<string | null>(null)
   const requestDrawRef = useRef<() => void>(() => {})
   const userMovedViewRef = useRef(false)
+  const wheelZoomsRef = useRef(!compact)
   const transformRef = useRef({ x: 0, y: 0, k: 1 })
   const dragStateRef = useRef<{
     type: 'pan' | 'node' | null
@@ -172,19 +180,11 @@ export function GraphView(): JSX.Element {
   // Layout. Hovering, searching and theming only redraw; they never disturb the simulation.
   useEffect(() => {
     const previous = new Map(nodesRef.current.map((n) => [n.id, n]))
-    const spread = 30 * Math.sqrt(filteredGraph.nodes.length)
     let added = 0
-    const simNodes: SimNode[] = filteredGraph.nodes.map((n, i) => {
+    const simNodes: SimNode[] = filteredGraph.nodes.map((n) => {
       const old = previous.get(n.id)
       if (!old) added++
-      const angle = i * 2.4 // Golden angle: an even spiral instead of a crowded ring
-      const r = spread * Math.sqrt((i + 1) / filteredGraph.nodes.length)
-      return {
-        ...n,
-        radius: nodeRadius(n),
-        x: old?.x ?? Math.cos(angle) * r,
-        y: old?.y ?? Math.sin(angle) * r
-      }
+      return { ...n, radius: nodeRadius(n), x: old?.x, y: old?.y }
     })
     const byId = new Map(simNodes.map((n) => [n.id.toLowerCase(), n]))
     const simLinks: SimLink[] = filteredGraph.edges.flatMap((e) => {
@@ -192,8 +192,16 @@ export function GraphView(): JSX.Element {
       const target = byId.get(e.target.toLowerCase())
       return source && target ? [{ source, target }] : []
     })
+    // New nodes start on an even spiral: linked ones in the middle, the rest around them
+    const linked = linkedIds(simLinks)
+    const isLinked = (n: SimNode): boolean => linked.has(n.id)
+    ;[...simNodes.filter(isLinked), ...simNodes.filter((n) => !isLinked(n))].forEach((n, i) => {
+      n.x ??= Math.cos(i * GOLDEN_ANGLE) * 30 * Math.sqrt(i + 1)
+      n.y ??= Math.sin(i * GOLDEN_ANGLE) * 30 * Math.sqrt(i + 1)
+    })
     nodesRef.current = simNodes
     linksRef.current = simLinks
+    clustersRef.current = null
 
     const sim = forceSimulation<SimNode>(simNodes)
       .force(
@@ -207,13 +215,22 @@ export function GraphView(): JSX.Element {
       )
       .force(
         'charge',
-        forceManyBody<SimNode>()
-          .strength((n) => -repelForce * (0.6 + n.radius / 14))
-          .distanceMax(900)
+        onlyFor(
+          isLinked,
+          forceManyBody<SimNode>()
+            .strength((n) => -repelForce * (0.6 + n.radius / 14))
+            .distanceMax(900)
+        )
       )
-      .force('x', forceX<SimNode>(0).strength(centerStrength))
-      .force('y', forceY<SimNode>(0).strength(centerStrength))
-      .force('collide', forceCollide<SimNode>((n) => n.radius + 7))
+      // Loose notes only keep clear of each other. Linked ones would blow them far out.
+      .force(
+        'looseCharge',
+        onlyFor((n) => !isLinked(n), forceManyBody<SimNode>().strength(-repelForce * 0.1).distanceMax(160))
+      )
+      .force('x', forceX<SimNode>(0).strength((n) => (isLinked(n) ? centerStrength : 0)))
+      .force('y', forceY<SimNode>(0).strength((n) => (isLinked(n) ? centerStrength : 0)))
+      .force('scatter', forceScatter<SimNode>(linked))
+      .force('collide', forceCollide<SimNode>((n) => n.radius + (isLinked(n) ? 7 : 9)))
       .velocityDecay(0.5)
       .alphaDecay(0.035)
       .stop()
@@ -254,6 +271,21 @@ export function GraphView(): JSX.Element {
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, rect.width, rect.height)
+      if (cyber && !clustersRef.current) {
+        clustersRef.current = clusterNodes(
+          nodesRef.current.map((n) => n.id),
+          linksRef.current.map((l) => [(l.source as SimNode).id, (l.target as SimNode).id])
+        )
+      }
+      const clusters = cyber ? clustersRef.current : null
+      if (cyber && !compact) {
+        const night = ctx.createRadialGradient(rect.width * 0.55, rect.height * 0.45, 0, rect.width / 2, rect.height / 2, rect.width * 0.62)
+        night.addColorStop(0, '#1c0b1f')
+        night.addColorStop(0.55, '#0f0716')
+        night.addColorStop(1, '#050309')
+        ctx.fillStyle = night
+        ctx.fillRect(0, 0, rect.width, rect.height)
+      }
       const { x: tx, y: ty, k } = transformRef.current
       ctx.translate(rect.width / 2 + tx, rect.height / 2 + ty)
       ctx.scale(k, k)
@@ -276,6 +308,20 @@ export function GraphView(): JSX.Element {
         }
       }
 
+      const glow = (n: SimNode, size: number, colour: string): void =>
+        ctx.drawImage(glowSprite(colour), n.x! - size, n.y! - size, size * 2, size * 2)
+      if (clusters) {
+        // A haze around every hub, wider the more notes it gathers
+        ctx.globalCompositeOperation = 'lighter'
+        for (const n of nodesRef.current) {
+          const members = clusters.hubs.get(n.id)
+          if (!members) continue
+          ctx.globalAlpha = hovered ? 0.1 : 0.3
+          glow(n, Math.min(420, 70 + 26 * Math.sqrt(members) + n.radius * 3), clusters.color.get(n.id)!)
+        }
+        ctx.globalCompositeOperation = 'source-over'
+      }
+
       for (const l of linksRef.current) {
         const s = l.source as SimNode
         const t = l.target as SimNode
@@ -283,7 +329,7 @@ export function GraphView(): JSX.Element {
         ctx.beginPath()
         ctx.moveTo(s.x!, s.y!)
         ctx.lineTo(t.x!, t.y!)
-        ctx.strokeStyle = lit ? accentColor : nodeColor
+        ctx.strokeStyle = lit ? accentColor : (clusters?.color.get(s.degree < t.degree ? s.id : t.id) ?? nodeColor)
         // A link is only as visible as the fainter of the notes it joins
         const linkFade = nodeFade(Math.min(s.radius, t.radius) * k)
         ctx.globalAlpha = lit ? 0.9 : (hovered ? 0.1 : 0.28) * (0.4 + 0.6 * linkFade)
@@ -300,11 +346,19 @@ export function GraphView(): JSX.Element {
         const focused = isMatch || (hovered !== null && related.has(n.id))
         const opacity =
           (dimmed ? 0.18 : n.resolved ? 1 : 0.5) * (focused && !dimmed ? 1 : nodeFade(n.radius * k))
+        const colour = clusters?.color.get(n.id)
+        if (colour) {
+          // Light reaches past the dot, and never gets so small on screen that a star disappears
+          ctx.globalCompositeOperation = 'lighter'
+          ctx.globalAlpha = Math.min(1, opacity + (dimmed ? 0 : 0.35)) * 0.85
+          glow(n, Math.max(n.radius * 3.4, 7 / k), isHovered || isMatch ? accentColor : colour)
+          ctx.globalCompositeOperation = 'source-over'
+        }
         ctx.globalAlpha = opacity
         ctx.beginPath()
-        ctx.arc(n.x!, n.y!, n.radius, 0, Math.PI * 2)
-        // One colour for every note; the accent only marks what you point at or search for
-        ctx.fillStyle = isHovered || isMatch ? accentColor : nodeColor
+        ctx.arc(n.x!, n.y!, n.radius * (colour ? 0.62 : 1), 0, Math.PI * 2)
+        // Default has one colour for every note; the accent only marks what you point at or search for
+        ctx.fillStyle = colour ? (isHovered || isMatch ? '#fff' : `color-mix(in srgb, ${colour} 45%, #fff6ee)`) : isHovered || isMatch ? accentColor : nodeColor
         ctx.fill()
 
         // Names show only when zoomed in close, hovering included. Search matches are always named.
@@ -312,7 +366,7 @@ export function GraphView(): JSX.Element {
         if (nameOpacity > 0) {
           ctx.globalAlpha = opacity * nameOpacity
           const size = Math.max(11 / k, Math.min(12, 12 / Math.sqrt(k)))
-          ctx.font = `${size}px Inter, Segoe UI, sans-serif`
+          ctx.font = `${size}px ${cyber ? color('--font-mono') : 'Inter, Segoe UI, sans-serif'}`
           ctx.fillStyle = textColor
           ctx.textAlign = 'center'
           ctx.fillText(n.label, n.x!, n.y! + n.radius + size * 1.15)
@@ -337,6 +391,7 @@ export function GraphView(): JSX.Element {
 
     // Attached by hand because React's wheel listeners cannot call preventDefault
     const onWheel = (e: WheelEvent): void => {
+      if (!wheelZoomsRef.current && !e.ctrlKey) return
       e.preventDefault()
       userMovedViewRef.current = true
       const rect = canvas.getBoundingClientRect()
@@ -358,7 +413,7 @@ export function GraphView(): JSX.Element {
       resize.disconnect()
       canvas.removeEventListener('wheel', onWheel)
     }
-  }, [accentColor, theme, searchQuery])
+  }, [accentColor, theme, cyber, searchQuery])
 
   const setHovered = (id: string | null): void => {
     if (hoveredRef.current === id) return
@@ -404,11 +459,13 @@ export function GraphView(): JSX.Element {
   }
 
   const endDrag = (): void => {
-    const { node } = dragStateRef.current
+    const { node, moved } = dragStateRef.current
     if (node) {
       node.fx = null
       node.fy = null
       simRef.current?.alphaTarget(0)
+      // Enough energy for everything to find its way back to the centre
+      if (moved) simRef.current?.alpha(0.5).restart()
     }
     dragStateRef.current = { type: null, startX: 0, startY: 0, moved: false }
   }
@@ -419,12 +476,13 @@ export function GraphView(): JSX.Element {
   }
 
   return (
-    <div className="h-full w-full relative overflow-hidden bg-bg-surface">
+    <div className={`h-full w-full relative overflow-hidden ${compact ? '' : 'bg-bg-surface'}`}>
       {/* Canvas */}
       <canvas
         ref={canvasRef}
         className="w-full h-full block cursor-grab active:cursor-grabbing"
         onMouseDown={(e) => {
+          wheelZoomsRef.current = true
           const w = screenToWorld(e.clientX, e.clientY)
           const hit = findNodeAt(w.x, w.y)
           if (hit) {
@@ -484,6 +542,7 @@ export function GraphView(): JSX.Element {
           endDrag()
         }}
         onMouseLeave={() => {
+          wheelZoomsRef.current = !compact
           endDrag()
           setHovered(null)
         }}
@@ -499,8 +558,20 @@ export function GraphView(): JSX.Element {
         }}
       />
 
+      {compact && (
+        <button
+          type="button"
+          onClick={() => openModule('graph')}
+          title="Open Graph View"
+          aria-label="Open Graph View"
+          className="absolute bottom-2 right-2 p-1.5 rounded-md bg-bg-elevated border border-border-default text-fg-secondary hover:text-fg-primary"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+      )}
+
       {/* Top Left Stats & Mode Pill */}
-      <div className="absolute top-3 left-3 flex items-center gap-2">
+      <div className={compact ? 'hidden' : 'absolute top-3 left-3 flex items-center gap-2'}>
         <div className="flex rounded-md bg-bg-elevated/90 backdrop-blur border border-border-default p-0.5 text-xs">
           <button
             type="button"

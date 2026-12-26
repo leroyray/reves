@@ -1,3 +1,4 @@
+import { LINK_INNER, LINK_TARGET } from '@shared/utils'
 import { parse as parseYaml } from 'yaml'
 
 export type EmbedKind = 'image' | 'audio' | 'video' | 'pdf' | 'note' | 'other'
@@ -61,7 +62,7 @@ export function parseImageSpec(alt: string, src: string): ParsedEmbed {
   }
 }
 
-const EMBED_SOURCE_RE = /!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/g
+export const EMBED_SOURCE_RE = new RegExp(String.raw`!\[\[(${LINK_INNER})\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)`, 'g')
 
 /** Rewrites the size of the nth embed in a piece of Markdown source. */
 export function resizeEmbedInSource(
@@ -84,13 +85,15 @@ export function resizeEmbedInSource(
   })
 }
 
+const LINK_RE = new RegExp(String.raw`^!?\[\[(${LINK_TARGET})[^\]]*\]\]$`)
+
 /** Accepts "[[img.png]]", [[img.png]] (which YAML reads as a nested list), ![alt](img.png) or a path. */
 export function parseBannerSource(rawBanner: unknown): string | null {
   let value = rawBanner
   while (Array.isArray(value)) value = value[0]
   if (typeof value !== 'string' || !value.trim()) return null
   const trimmed = value.trim()
-  const wiki = trimmed.match(/^!?\[\[([^\]|#]+)[^\]]*\]\]$/)
+  const wiki = trimmed.match(LINK_RE)
   if (wiki) return wiki[1].trim()
   const md = trimmed.match(/^!\[[^\]]*\]\(([^)]+)\)$/)
   return md ? md[1].trim() : trimmed

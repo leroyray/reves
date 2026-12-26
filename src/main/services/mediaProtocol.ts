@@ -28,6 +28,18 @@ const MIME_TYPES: Record<string, string> = {
   '.pdf': 'application/pdf'
 }
 
+/**
+ * Electron lets every page read a custom protocol, including websites embedded in a note.
+ * Local files are only for the app's own window and the built-in PDF viewer inside it.
+ */
+export function isOwnRequest(details: Electron.OnBeforeRequestListenerDetails): boolean {
+  let origin = details.frame?.origin
+  if (!origin && details.referrer) origin = new URL(details.referrer).origin
+  if (!origin) return false
+  const devServer = process.env['ELECTRON_RENDERER_URL']
+  return /^(file|reves-file|chrome-extension):\/\//.test(origin) || (!!devServer && origin === new URL(devServer).origin)
+}
+
 /** Streams a local file, honouring Range requests so audio and video can seek. */
 export async function serveLocalFile(filePath: string, request: Request): Promise<Response> {
   let size: number

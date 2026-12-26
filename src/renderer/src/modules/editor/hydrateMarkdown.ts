@@ -1,5 +1,7 @@
 import katex from 'katex'
 import { useAppStore } from '@/store/useAppStore'
+import { createAudioEmbed } from '@/modules/music/audioEmbed'
+import { toFileUrl } from './fileUrl'
 import { splitFrontmatter, type ParsedEmbed } from './embedUtils'
 import { renderMarkdown } from './renderMarkdown'
 
@@ -14,10 +16,6 @@ export interface MarkdownContext {
 }
 
 const MAX_NOTE_DEPTH = 3
-
-export function toFileUrl(filePath: string): string {
-  return `reves-file://local?path=${encodeURIComponent(filePath)}`
-}
 
 export async function resolveMediaUrl(target: string, notePath: string): Promise<string | null> {
   if (/^(https:|data:image\/)/i.test(target)) return target
@@ -122,6 +120,8 @@ async function mountEmbed(host: HTMLElement, index: number, ctx: MarkdownContext
     })
     img.src = url
     media = img
+  } else if (spec.kind === 'audio' && url.startsWith('reves-file:')) {
+    media = createAudioEmbed(new URL(url).searchParams.get('path') ?? '', ctx.notePath)
   } else if (spec.kind === 'audio' || spec.kind === 'video') {
     const player = document.createElement(spec.kind)
     player.controls = true

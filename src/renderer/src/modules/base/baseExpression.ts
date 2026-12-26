@@ -1,3 +1,4 @@
+import { LINK_INNER } from '@shared/utils'
 import type { VaultFile } from '@shared/types'
 
 /*
@@ -145,7 +146,8 @@ export interface EvalContext {
 }
 
 /** "[[Folder/Note|Alias]]" compares equal to "Folder/Note". */
-const unlink = (s: string): string => s.match(/^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/)?.[1] ?? s
+const LINK_RE = new RegExp(String.raw`^\[\[(${LINK_INNER})\]\]$`)
+const unlink = (s: string): string => s.match(LINK_RE)?.[1].split('|')[0] ?? s
 
 export function isEmptyValue(v: unknown): boolean {
   return v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0)

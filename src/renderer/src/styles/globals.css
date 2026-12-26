@@ -122,6 +122,53 @@ body,
   background: var(--border-strong);
 }
 
+/* The menu behind every select and suggestion field (DropdownMenus.tsx) */
+.reves-dropdown {
+  position: fixed;
+  z-index: 1000;
+  max-width: min(420px, calc(100vw - 16px));
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+}
+
+.reves-dropdown > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+  padding: 5px 8px;
+  border-radius: 5px;
+}
+
+.reves-dropdown > div > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reves-dropdown > div > svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--accent);
+}
+
+.reves-dropdown > [data-active='true'] {
+  background: var(--bg-hover);
+}
+
+.reves-dropdown > [aria-disabled='true'] {
+  color: var(--fg-subtle);
+}
+
 /* Resize handle hover line */
 [data-panel-resize-handle-id] {
   position: relative;

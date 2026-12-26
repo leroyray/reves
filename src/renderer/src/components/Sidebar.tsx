@@ -32,8 +32,12 @@ import {
   sortFileNodes
 } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
+import { useCyber } from '@/theme/cyber'
+import { SidebarPlayer } from '@/modules/music/SidebarPlayer'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon } from './IconHelper'
+import { SearchHitRow } from '@/modules/home/VaultSearch'
+import '@/modules/home/home.css'
 
 function getBaseName(p: string): string {
   return normalizePath(p).split('/').pop() ?? p
@@ -68,10 +72,12 @@ export function Sidebar(): JSX.Element {
   const workspaces = useAppStore((s) => s.config.workspaces)
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
   const settings = useAppStore((s) => s.config.settings)
+  const cyber = useCyber()
   const metadata = useAppStore((s) => s.metadata)
   const dirCache = useAppStore((s) => s.dirCache)
   const selectedPath = useAppStore((s) => s.selectedPath)
   const searchQuery = useAppStore((s) => s.searchQuery)
+  const searchHits = useAppStore((s) => s.searchHits)
   const searchResults = useAppStore((s) => s.searchResults)
   const isSearching = useAppStore((s) => s.isSearching)
 
@@ -115,6 +121,13 @@ export function Sidebar(): JSX.Element {
     }
     window.addEventListener('mousedown', onDown)
     return () => window.removeEventListener('mousedown', onDown)
+  }, [])
+
+  useEffect(() => {
+    // Shortly after, in case the sidebar was only just opened
+    const focus = (): void => void setTimeout(() => searchRef.current?.focus(), 60)
+    window.addEventListener('reves:focus-sidebar-search', focus)
+    return () => window.removeEventListener('reves:focus-sidebar-search', focus)
   }, [])
 
   const sortWithPins = (nodes: FileNode[]): FileNode[] => {
@@ -340,7 +353,11 @@ export function Sidebar(): JSX.Element {
                   : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
             }`}
           >
-            {node.isDirectory ? (
+            {cyber ? (
+              <span className="cy-branch" aria-hidden="true">
+                {node.isDirectory ? (isExpanded ? '[-]' : '[+]') : depth === 0 ? '' : node === nodes[nodes.length - 1] ? '└──' : '├──'}
+              </span>
+            ) : node.isDirectory ? (
               <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-fg-subtle">
                 {isExpanded ? (
                   <ChevronDown className="w-3 h-3" />
@@ -353,7 +370,7 @@ export function Sidebar(): JSX.Element {
             )}
 
             {node.isDirectory ? (
-              isExpanded ? (
+              cyber ? null : isExpanded ? (
                 <FolderOpen className="w-3.5 h-3.5 shrink-0 text-accent/80" />
               ) : (
                 <Folder className="w-3.5 h-3.5 shrink-0 text-fg-muted" />
@@ -413,7 +430,7 @@ export function Sidebar(): JSX.Element {
         </button>
 
         {wsMenuOpen && (
-          <div className="absolute left-2 right-2 top-full mt-1 z-40 rounded-md bg-bg-elevated border border-border-default shadow-xl shadow-black/40 py-1 animate-fade-in">
+          <div className="absolute left-2 right-2 top-full mt-1 z-40 max-h-[calc(100vh-88px)] overflow-y-auto overscroll-contain rounded-md bg-bg-elevated border border-border-default shadow-xl shadow-black/40 py-1 animate-fade-in">
             <div className="px-2.5 py-1 text-2xs font-medium uppercase tracking-wider text-fg-subtle">
               Workspaces
             </div>
@@ -572,13 +589,18 @@ export function Sidebar(): JSX.Element {
           {/* Search input */}
           <div className="shrink-0 px-2 pb-2">
             <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2 pointer-events-none" />
+              {cyber ? (
+                <span className="cy-prompt absolute left-2.5 pointer-events-none" aria-hidden="true">&gt;</span>
+              ) : (
+                <Search className="w-3.5 h-3.5 text-fg-subtle absolute left-2 pointer-events-none" />
+              )}
               <input
                 ref={searchRef}
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter files..."
+                aria-label="Search files and their text"
+                placeholder="Search files and text..."
                 className="w-full pl-7 pr-6 py-1 rounded bg-bg-input border border-border-subtle focus:border-accent focus:outline-none text-xs text-fg-primary placeholder:text-fg-subtle"
               />
               {searchQuery && (
@@ -614,8 +636,23 @@ export function Sidebar(): JSX.Element {
             {searchQuery.trim() ? (
               <div className="px-1">
                 <div className="px-2 py-1 text-2xs font-medium uppercase tracking-wider text-fg-subtle">
-                  {isSearching ? 'Searching...' : `${searchResults.length} match${searchResults.length === 1 ? '' : 'es'}`}
+                  {isSearching
+                    ? 'Searching...'
+                    : `${searchHits.length + searchResults.length} match${searchHits.length + searchResults.length === 1 ? '' : 'es'}, most mentions first`}
                 </div>
+                {searchHits.map((hit) => (
+                  <SearchHitRow
+                    key={hit.path}
+                    hit={hit}
+                    query={searchQuery}
+                    onOpen={() => openFileTab(hit.path, hit.name)}
+                  />
+                ))}
+                {searchHits.length > 0 && searchResults.length > 0 && (
+                  <div className="px-2 pt-2 pb-1 text-2xs font-medium uppercase tracking-wider text-fg-subtle">
+                    By name
+                  </div>
+                )}
                 {searchResults.map((item) => (
                   <button
                     key={item.path}
@@ -648,7 +685,7 @@ export function Sidebar(): JSX.Element {
                     </div>
                   </button>
                 ))}
-                {!isSearching && searchResults.length === 0 && (
+                {!isSearching && searchHits.length + searchResults.length === 0 && (
                   <div className="px-2 py-4 text-xs text-fg-subtle text-center">
                     No matching files found.
                   </div>
@@ -788,6 +825,8 @@ export function Sidebar(): JSX.Element {
           )}
         </>
       )}
+
+      <SidebarPlayer />
 
       {contextMenu && (
         <ContextMenu

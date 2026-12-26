@@ -6,6 +6,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { FileTypeIcon } from './IconHelper'
 import { MarkdownEditorView } from '@/modules/editor/MarkdownEditorView'
 import { BaseView } from '@/modules/base/BaseView'
+import { AudioFile } from '@/modules/music/AudioFile'
 import { ImageLightbox } from './ImageLightbox'
 
 interface FilePreviewProps {
@@ -166,7 +167,7 @@ function GenericFilePreview({ filePath }: FilePreviewProps): JSX.Element {
           <iframe src={fileUrl} title={info.name} className="w-full h-full rounded border-0" />
         ) : category === 'audio' ? (
           <div className="h-full flex items-center justify-center">
-            <audio controls src={fileUrl} className="w-full max-w-lg" />
+            <AudioFile path={filePath} />
           </div>
         ) : category === 'video' ? (
           <div className="h-full flex items-center justify-center">

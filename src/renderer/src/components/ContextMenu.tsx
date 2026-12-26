@@ -53,7 +53,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps): JSX.Ele
       ref={menuRef}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
-      className="fixed z-50 min-w-[196px] py-1 rounded-md bg-bg-elevated border border-border-default shadow-xl shadow-black/40 animate-fade-in"
+      className="fixed z-50 min-w-[196px] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain py-1 rounded-md bg-bg-elevated border border-border-default shadow-xl shadow-black/40 animate-fade-in"
     >
       {items.map((item, idx) => {
         if (item.separator) {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { FilteredImage } from '@/theme/FilteredImage'
 import { hydrateMarkdown, resolveMediaUrl } from './hydrateMarkdown'
 import { renderMarkdown } from './renderMarkdown'
 
@@ -27,7 +28,7 @@ export function NoteBanner({
 
   if (!url) return null
   return (
-    <img
+    <FilteredImage
       src={url}
       alt={source}
       title="Click to enlarge"

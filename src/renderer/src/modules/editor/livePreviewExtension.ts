@@ -1,3 +1,4 @@
+import { LINK_INNER } from '@shared/utils'
 import {
   EditorState,
   StateField,
@@ -8,7 +9,7 @@ import {
 } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType } from '@codemirror/view'
 import { useAppStore } from '@/store/useAppStore'
-import { parseEmbedSpec, parseImageSpec, resizeEmbedInSource, splitFrontmatter } from './embedUtils'
+import { parseEmbedSpec, parseImageSpec, resizeEmbedInSource, splitFrontmatter, EMBED_SOURCE_RE } from './embedUtils'
 import { applyEmbedSize, hydrateMarkdown } from './hydrateMarkdown'
 import { renderInlineMarkdown, renderMarkdown } from './renderMarkdown'
 
@@ -109,7 +110,7 @@ class RenderedWidget extends WidgetType {
     if (withoutSizes(old) !== withoutSizes(this.source)) return false
     const hosts = Array.from(dom.querySelectorAll<HTMLElement>('.reves-embed'))
     const embeds = Array.from(
-      this.source.matchAll(/!\[\[([^\]\n]+)\]\]|!\[([^\]\n]*)\]\(([^)\n]+)\)/g)
+      this.source.matchAll(EMBED_SOURCE_RE)
     )
     if (hosts.length !== embeds.length) return false
     embeds.forEach((m, i) => {
@@ -123,6 +124,14 @@ class RenderedWidget extends WidgetType {
     return true
   }
 }
+
+const WIKI_LINK_RE = new RegExp(String.raw`\[\[(${LINK_INNER})\]\]`, 'g')
+const WIKI_EMBED_RE = new RegExp(String.raw`!\[\[${LINK_INNER}\]\]`, 'g')
+const LINKED_EMBED_RE = new RegExp(
+  String.raw`\[\s*(?:!\[\[${LINK_INNER}\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*\]\([^)\n]+\)`,
+  'g'
+)
+const ANY_LINK_RE = new RegExp(String.raw`!?\[\[(${LINK_INNER})\]\]|(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)`, 'g')
 
 interface LiveState {
   decorations: DecorationSet
@@ -275,13 +284,13 @@ function decorateLine(
     taken.push([s, e])
   })
   // Linked embed first: [ ![[img.gif|700]] ](Note.md)
-  rendered(/\[\s*(?:!\[\[[^\]\n]+\]\]|!\[[^\]\n]*\]\([^)\n]+\))\s*\]\([^)\n]+\)/g, wikiLinkDeco)
+  rendered(LINKED_EMBED_RE, wikiLinkDeco)
   rendered(INLINE_HTML_RE)
-  rendered(/!\[\[[^\]\n]+\]\]/g, wikiLinkDeco)
+  rendered(WIKI_EMBED_RE, wikiLinkDeco)
   rendered(/!\[[^\]\n]*\]\([^)\n]+\)/g, wikiLinkDeco)
   rendered(/(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+?(?<!\s)\$(?![\d$])/g)
 
-  each(/\[\[([^\]\n]+)\]\]/g, (m, s, e) => {
+  each(WIKI_LINK_RE, (m, s, e) => {
     markRange(s, e, wikiLinkDeco)
     if (active) {
       taken.push([s, e])
@@ -342,7 +351,7 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
         if (pos === null) return false
         const line = view.state.doc.lineAt(pos)
         const offset = pos - line.from
-        for (const m of line.text.matchAll(/!?\[\[([^\]\n]+)\]\]|(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)/g)) {
+        for (const m of line.text.matchAll(ANY_LINK_RE)) {
           if (offset < m.index! || offset > m.index! + m[0].length) continue
           e.preventDefault()
           const target = m[1] ?? m[2]

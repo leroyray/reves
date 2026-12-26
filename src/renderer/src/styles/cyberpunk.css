@@ -1,0 +1,153 @@
+/* The Cyberpunk theme (Settings > Appearance). Everything here only applies while it is on,
+   apart from the two samples on the settings page. */
+.theme-sample { display: block; height: 44px; border: 1px solid rgba(255, 255, 255, 0.12); overflow: hidden; border-radius: 4px; }
+.theme-sample-default { background: linear-gradient(90deg, #16171b 28%, #111215 28%); position: relative; }
+.theme-sample-default::after { content: ''; position: absolute; left: 36%; top: 10px; width: 54%; height: 24px; border-radius: 4px; background: #1c1e24; border: 1px solid rgba(255, 255, 255, 0.1); }
+.theme-sample-cyberpunk { background: #07050d; }
+.theme-sample-cyberpunk::after { content: '.:+xX#@8E0Z*+-.  .-+*\A -*X0#@@%#80EZX*:-+xZ*.\A  .+xZ8#%0EX*+-.   :+x.'; white-space: pre; display: block; padding: 5px 7px; font: 700 9px/11px Consolas, monospace; background: linear-gradient(90deg, #a97cff, #ff8ac6 45%, #fff0fa 60%, #ffd99a 72%, #c9a6ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+:root[data-cyberpunk] {
+  --bg-titlebar: #06040b;
+  --bg-rail: #06040b;
+  --bg-sidebar: #080510;
+  --bg-surface: #07050d;
+  --bg-elevated: #110b1c;
+  --bg-hover: rgba(201, 166, 255, 0.09);
+  --bg-active: rgba(201, 166, 255, 0.15);
+  --bg-input: #0b0713;
+
+  --border-subtle: rgba(190, 150, 255, 0.15);
+  --border-default: rgba(190, 150, 255, 0.26);
+  --border-strong: rgba(201, 166, 255, 0.45);
+
+  --fg-primary: #f2ebf8;
+  --fg-secondary: #cdc0dc;
+  --fg-muted: #a899be;
+  --fg-subtle: #8a7ba3;
+
+  --accent-fg: #22081a;
+  --status-danger: #ff7a90;
+  --status-danger-soft: rgba(255, 122, 144, 0.15);
+  --status-warning: #ffd08a;
+  --status-success: #c9a6ff;
+
+  /* Headings, links and other text that is blue in the Default theme */
+  --cy-text: #c9a6ff;
+  --cy-glow: 0 0 14px rgba(255, 138, 198, 0.6);
+}
+
+/* Square corners, except for dots and swatches */
+[data-cyberpunk] *:not(.rounded-full, .hm-dot, .hm-swatches *, .mu-range, .theme-sample) { border-radius: 0 !important; }
+[data-cyberpunk] ::selection { background: rgba(255, 138, 198, 0.35); }
+[data-cyberpunk] ::-webkit-scrollbar-thumb { border-radius: 0; }
+
+/* Faint scan lines on filtered pictures and panels, never on photos, covers or videos */
+[data-cyberpunk] :is(.cy-pic, .hm-hero)::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, 0.16) 2px 4px); }
+
+/* Fixed colours of file icons and stars */
+[data-cyberpunk] [class~='text-[#d66f80]'] { color: #ff8ac6; }
+[data-cyberpunk] [class~='text-[#5ea878]'] { color: #e48cff; }
+[data-cyberpunk] [class~='text-[#9b7cf5]'] { color: #a98bff; }
+[data-cyberpunk] [class~='text-[#d49a47]'] { color: #ffd08a; }
+[data-cyberpunk] [class~='fill-[#d49a47]'] { fill: #ffd08a; }
+
+/* These dividers have no colour of their own */
+[data-cyberpunk] [class~='border-border-subtle/70'] { border-color: var(--border-subtle); }
+
+[data-cyberpunk] aside .text-accent { color: var(--cy-text); }
+[data-cyberpunk] .cy-branch { flex: none; min-width: 21px; font: 11px/1 var(--font-mono); letter-spacing: -0.5px; color: var(--fg-subtle); white-space: pre; }
+[data-cyberpunk] .cy-prompt, [data-cyberpunk] .hm-search::before { color: var(--accent); font-family: var(--font-mono); }
+
+/* Filtered pictures */
+[data-cyberpunk] .cy-pic { display: block; position: relative; overflow: hidden; }
+[data-cyberpunk] .cy-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; filter: url(#cy-grade); }
+[data-cyberpunk] .cy-pic > img:has(+ [data-drawn]) { opacity: 0; filter: none; }
+[data-cyberpunk] .cy-glyphs { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; visibility: hidden; }
+[data-cyberpunk] .cy-glyphs[data-drawn] { visibility: visible; }
+[data-cyberpunk] .cy-koi { display: block; width: 100%; height: 100%; }
+[data-cyberpunk] .is-koi { cursor: default; }
+
+/* Text of notes stays in the reading font */
+[data-cyberpunk] :is(.reves-markdown-reading, .reves-cm-host .cm-editor) { font-family: var(--font-reading); }
+/* Headings look exactly as in the Default theme */
+[data-cyberpunk] :is(.reves-markdown-reading :is(h1, h2, h3, h4, h5, h6), .cm-md-h1, .cm-md-h2, .cm-md-h3, .cm-md-h4, .cm-md-h5, .cm-md-h6) { --fg-primary: #eceef2; color: var(--fg-primary); }
+[data-cyberpunk] :is(.reves-markdown-reading a, .cm-md-wikilink, .mu-link) { color: var(--cy-text); text-decoration-color: rgba(201, 166, 255, 0.45); }
+[data-cyberpunk] .cm-md-tag { color: var(--cy-text); background: rgba(201, 166, 255, 0.14); }
+
+/* Home and hub pages */
+[data-cyberpunk] .hm-back img, [data-cyberpunk] .hm-back .hm-scenery, [data-cyberpunk] .hm-banner-picture > .hm-scenery { filter: url(#cy-grade); }
+[data-cyberpunk] .hm-back > i { background: rgba(7, 5, 13, 0.4); opacity: 1 !important; box-shadow: inset 0 0 0 4000px rgba(7, 5, 13, 0.5); }
+[data-cyberpunk] .hm-banner-picture > .cy-pic { position: absolute; inset: 0; }
+[data-cyberpunk] .hm-banner-picture > .cy-pic > img { cursor: zoom-in; }
+[data-cyberpunk] .hm-banner-picture::after { background: linear-gradient(90deg, rgba(7, 5, 13, 0.78), rgba(7, 5, 13, 0.12) 46%, rgba(7, 5, 13, 0.66)); }
+[data-cyberpunk] .hm-banner-text { text-shadow: 0 0 3px #07050d, 0 0 12px #07050d; }
+[data-cyberpunk] :is(.hm-banner h1, .hm-banner-clock time) { font-weight: 700; text-shadow: 0 0 3px #07050d, var(--cy-glow); }
+[data-cyberpunk] .hm-banner-side li { color: var(--cy-text); background: rgba(7, 5, 13, 0.72); border-color: var(--border-default); }
+
+/* With the koi, the clock moves to the right so that nothing covers the fish */
+@container (min-width: 861px) {
+  [data-cyberpunk] .hm-banner-picture:has(.cy-koi) + .hm-banner-text { grid-template-columns: 1fr 330px 1fr; gap: 8px 14px; align-content: center; }
+  [data-cyberpunk] .hm-banner-picture:has(.cy-koi) + .hm-banner-text > :first-child { grid-row: 1 / 3; }
+  [data-cyberpunk] .hm-banner-picture:has(.cy-koi) + .hm-banner-text > .hm-banner-clock { grid-column: 3; text-align: right; }
+}
+@container (max-width: 860px) {
+  [data-cyberpunk] .hm-banner .cy-koi { opacity: 0.35; }
+}
+
+/* Panels: a thin frame with the heading set into it, and a + on the lower corners */
+[data-cyberpunk] .hm-widget { position: relative; overflow: visible; background: repeating-linear-gradient(transparent 0 2px, rgba(201, 166, 255, 0.018) 2px 4px), rgba(9, 6, 17, 0.86); }
+[data-cyberpunk] .hm-widget::before, [data-cyberpunk] .hm-widget::after { content: '+'; position: absolute; bottom: -7px; font: 13px/1 var(--font-mono); color: var(--accent); pointer-events: none; }
+[data-cyberpunk] .hm-widget::before { left: -4px; }
+[data-cyberpunk] .hm-widget::after { right: -4px; }
+[data-cyberpunk] .hm-widget-head { margin-top: -10px; min-height: 22px; padding: 0 10px 0 12px; position: relative; z-index: 1; }
+[data-cyberpunk] .hm-widget-head > * { background: #09060f; }
+[data-cyberpunk] .hm-widget-head h2 { flex: 0 1 auto; padding: 0 6px; font-size: 12px; letter-spacing: 0; text-transform: lowercase; color: var(--cy-text); }
+[data-cyberpunk] .hm-widget-head h2 + * { margin-left: auto; }
+[data-cyberpunk] .hm-widget-head .hm-icon { height: 20px; color: var(--fg-secondary); }
+[data-cyberpunk] .hm-type-graph .hm-widget-body { margin-top: -12px; }
+
+[data-cyberpunk] .hm-btn { gap: 5px; padding: 4px 6px; border-color: transparent; background: rgba(7, 5, 13, 0.78); }
+[data-cyberpunk] .hm-btn::before { content: '['; margin-right: -2px; color: var(--cy-text); }
+[data-cyberpunk] .hm-btn::after { content: ']'; margin-left: -2px; color: var(--cy-text); }
+[data-cyberpunk] .hm-btn:hover { border-color: var(--accent); }
+[data-cyberpunk] .hm-btn-main { background: var(--accent); }
+[data-cyberpunk] .hm-btn-main::before, [data-cyberpunk] .hm-btn-main::after { color: inherit; }
+[data-cyberpunk] .hm-widget-head .hm-head-add { padding: 0 3px; background: #09060f; }
+
+[data-cyberpunk] .hm-search > svg { display: none; }
+[data-cyberpunk] .hm-search::before { content: '>'; font-size: 15px; }
+[data-cyberpunk] .hm-type-search { border-color: var(--border-strong); }
+
+[data-cyberpunk] .hm-card { border-color: var(--border-default); }
+[data-cyberpunk] .hm-card .cy-pic { width: 100%; height: 100%; }
+[data-cyberpunk] .hm-card-open > span:last-child { background: linear-gradient(transparent, rgba(7, 5, 13, 0.92) 55%); }
+[data-cyberpunk] .hm-card-blank { background: radial-gradient(circle at 60% 30%, #6a3bb8, #1b0d33 70%); }
+
+[data-cyberpunk] .hm-cal-grid [aria-current] { background: var(--accent); color: var(--accent-fg); }
+[data-cyberpunk] .hm-cal-grid [aria-current][data-note]::after { background: var(--accent-fg); }
+[data-cyberpunk] .hm-tick { color: #1a0a1c; }
+[data-cyberpunk] .hm-heat span { background: rgba(201, 166, 255, 0.1); }
+[data-cyberpunk] .hm-heat [data-level='4'] { box-shadow: 0 0 6px color-mix(in srgb, var(--habit) 70%, transparent); }
+/* The levels again, because the rule for empty days above would win over them */
+[data-cyberpunk] .hm-heat [data-level='1'] { background: color-mix(in srgb, var(--habit) 34%, #110b1c); }
+[data-cyberpunk] .hm-heat [data-level='2'] { background: color-mix(in srgb, var(--habit) 56%, #110b1c); }
+[data-cyberpunk] .hm-heat [data-level='3'] { background: color-mix(in srgb, var(--habit) 78%, #110b1c); }
+[data-cyberpunk] .hm-heat [data-level='4'] { background: var(--habit); }
+
+/* Weather */
+[data-cyberpunk] .hm-hero { text-shadow: 0 0 3px #07050d, 0 0 8px #07050d, 0 0 16px #07050d; border: 1px solid var(--border-default); }
+[data-cyberpunk] .hm-hero .hm-sky:has(+ [data-drawn]) { opacity: 0; }
+[data-cyberpunk] .hm-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(7, 5, 13, 0.6), rgba(7, 5, 13, 0.1)); pointer-events: none; }
+[data-cyberpunk] .hm-hero > :not(.hm-sky) { z-index: 2; }
+[data-cyberpunk] .hm-temp { font-weight: 700; font-size: 46px; }
+[data-cyberpunk] .hm-pill { background: rgba(7, 5, 13, 0.75); border-color: var(--border-default); }
+[data-cyberpunk] :is(.hm-scale-uv, .hm-scale-air) { background: linear-gradient(90deg, #7f93ff, #a970ff 30%, #ff6fc0 60%, #ffd08a); }
+[data-cyberpunk] .hm-arc circle { fill: #ffd99a; }
+
+/* Music */
+[data-cyberpunk] .mu-now h1 { text-shadow: var(--cy-glow); }
+[data-cyberpunk] .mu-page li svg { color: var(--cy-text); }
+[data-cyberpunk] .mu-list li[data-current='true'] > * { box-shadow: inset 2px 0 var(--accent); }
+
+/* An always readable edge for keyboard users */
+[data-cyberpunk] :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

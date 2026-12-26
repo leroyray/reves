@@ -108,3 +108,11 @@ export function darkenHex(hex: string, amount = 0.14): string {
 
 /** Tag filter value for "No tags". Tags are stored without "#", so it can never match a real one. */
 export const NO_TAGS = '#none'
+
+/**
+ * Parts of [[wiki links]], as regular expression source. File names may hold single
+ * brackets, like [[Album [Live].mp3]], so only a double bracket ends a link.
+ */
+export const LINK_INNER = String.raw`(?:[^\[\]\n]|\[(?!\[)|\](?!\]))+`
+/** The same, up to the #heading or |label */
+export const LINK_TARGET = String.raw`(?:[^\[\]|#\n]|\[(?!\[)|\](?!\]))+`

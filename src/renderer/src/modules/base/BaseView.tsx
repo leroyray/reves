@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Filter, LayoutGrid, ListChecks, Plus, Table2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Filter, LayoutGrid, ListChecks, Play, Plus, Table2, Trash2, X } from 'lucide-react'
 import type { VaultFile } from '@shared/types'
-import { formatFileSize, isMarkdownPath, isSamePath } from '@shared/utils'
+import { formatFileSize, isMarkdownPath, isSamePath, LINK_TARGET } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
 import { registerFlusher } from '@/utils/flushRegistry'
 import { getEmbedKind, parseBannerSource } from '@/modules/editor/embedUtils'
-import { resolveMediaUrl, toFileUrl } from '@/modules/editor/hydrateMarkdown'
+import { toFileUrl } from '@/modules/editor/fileUrl'
+import { resolveMediaUrl } from '@/modules/editor/hydrateMarkdown'
+import { useLibrary } from '@/modules/music/library'
+import { entriesOf, playEntry } from '@/modules/music/playerStore'
+import { PlayButton } from '@/modules/music/PlayButton'
 import { getProperty, isEmptyValue } from './baseExpression'
 import {
   expressionToRow,
@@ -103,6 +107,20 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
   const view = base?.views[index]
   const rows = useMemo(() => (base && view ? queryBase(base, view, files) : []), [base, view, files])
 
+  // Rows whose notes hold audio can be played, in the order shown here
+  const songs = useLibrary((s) => s.songs)
+  useEffect(() => {
+    void useLibrary.getState().ensure()
+  }, [])
+  const entries = useMemo(() => entriesOf(rows.map((r) => r.path), songs), [rows, songs])
+  const listName = `${filePath.replace(/^.*[\\/]|\.base$/gi, '')}${base && base.views.length > 1 && view ? `: ${view.name}` : ''}`
+  const playButton = (file: VaultFile, className: string): JSX.Element | null => {
+    const entry = entries.find((e) => e.song.path === file.path)
+    return entry ? (
+      <PlayButton entry={entry} className={className} onPlay={() => playEntry(entries, entry, listName)} />
+    ) : null
+  }
+
   const allProperties = useMemo(() => {
     const keys = new Set<string>()
     for (const f of files) for (const k of Object.keys(f.properties)) keys.add(`note.${k}`)
@@ -191,6 +209,13 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
         <span className="ml-auto pl-3 text-2xs text-fg-subtle shrink-0">
           {rows.length} {rows.length === 1 ? 'result' : 'results'}
         </span>
+        {entries.length > 0 && (
+          <PanelButton
+            label="Play all"
+            icon={<Play className="w-3.5 h-3.5" />}
+            onClick={() => playEntry(entries, entries[0], listName)}
+          />
+        )}
         <PanelButton
           label={filterCount ? `Filter (${filterCount})` : 'Filter'}
           icon={<Filter className="w-3.5 h-3.5" />}
@@ -223,7 +248,7 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
               }}
             >
               {visibleRows.map((file) => (
-                <Card key={file.path} file={file} view={view} base={base} order={order} />
+                <Card key={file.path} file={file} view={view} base={base} order={order} play={playButton(file, 'mu-play-card')} />
               ))}
             </div>
           ) : (
@@ -259,12 +284,19 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
               <tbody>
                 {visibleRows.map((file) => (
                   <tr key={file.path} className="hover:bg-bg-hover">
-                    {order.map((id) => (
+                    {order.map((id, column) => (
                       <td
                         key={id}
                         className="border-b border-r border-border-subtle px-3 py-1.5 max-w-[360px] align-top text-fg-primary"
                       >
-                        <PropertyValue id={id} file={file} base={base} />
+                        {column === 0 ? (
+                          <div className="flex items-center gap-2">
+                            {playButton(file, 'mu-play-row')}
+                            <PropertyValue id={id} file={file} base={base} />
+                          </div>
+                        ) : (
+                          <PropertyValue id={id} file={file} base={base} />
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -342,7 +374,7 @@ function PanelButton({
 }: {
   label: string
   icon: JSX.Element
-  open: boolean
+  open?: boolean
   onClick: () => void
 }): JSX.Element {
   return (
@@ -707,12 +739,14 @@ function Card({
   file,
   view,
   base,
-  order
+  order,
+  play
 }: {
   file: VaultFile
   view: BaseViewDef
   base: BaseFile
   order: string[]
+  play: JSX.Element | null
 }): JSX.Element {
   const openFileTab = useAppStore((s) => s.openFileTab)
   const source = view.image
@@ -738,8 +772,9 @@ function Card({
   return (
     <div
       onClick={() => openFileTab(file.path, file.name)}
-      className="flex flex-col rounded-lg overflow-hidden border border-border-default bg-bg-elevated hover:border-accent cursor-pointer"
+      className="group relative flex flex-col rounded-lg overflow-hidden border border-border-default bg-bg-elevated hover:border-accent cursor-pointer"
     >
+      {play}
       {(view.image || ownImage) && (
         <div
           className="bg-bg-input"
@@ -807,6 +842,8 @@ function PropertyValue({
   return <Value value={value} isTags={isTags} notePath={file.path} />
 }
 
+const LINK_RE = new RegExp(String.raw`^!?\[\[(${LINK_TARGET}(?:#[^\]|]+)?)(?:\|([^\]]+))?\]\]$`)
+
 function Value({
   value,
   isTags,
@@ -848,7 +885,7 @@ function Value({
     const tag = text.replace(/^#/, '')
     return act(`#${tag}`, () => store.openTag(tag), 'px-2 rounded-full bg-accent-soft text-accent text-2xs')
   }
-  const link = text.match(/^!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]$/)
+  const link = text.match(LINK_RE)
   if (link) {
     return act(
       link[2] ?? link[1].split('/').pop()!,

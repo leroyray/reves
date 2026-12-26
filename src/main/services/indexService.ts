@@ -1,3 +1,4 @@
+import { LINK_TARGET } from '@shared/utils'
 import fs from 'fs/promises'
 import path from 'path'
 import MiniSearch from 'minisearch'
@@ -7,20 +8,29 @@ import type {
   GraphData,
   GraphEdge,
   GraphNode,
+  MentionHit,
+  MentionResults,
   NoteMeta,
+  SearchKind,
   VaultFile,
-  VaultSearchHit
+  VaultSearchHit,
+  VaultStats
 } from '@shared/types'
+import type { SongNote } from '@shared/music'
+import { AUDIO_RE, findCover, parseTracklist, readDetails } from './songNotes'
 import { REVES_DIR_NAME } from './workspaceService'
 import { assertPathInsideRoot } from './fileService'
+import { PdfTextService } from './pdfTextService'
+import { countMentions, foldText, kindOf, makeSnippet, parseTerms } from './mentionSearch'
 
 const IGNORED_DIRS = new Set([REVES_DIR_NAME, '.git', 'node_modules'])
-const WIKI_LINK_RE = /(!?)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g
+const WIKI_LINK_RE = new RegExp(String.raw`(!?)\[\[(${LINK_TARGET})(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]`, 'g')
 const INLINE_TAG_RE = /(?:^|[\s(])#(?=[^\s]*[\p{L}_])([\p{L}\p{N}_/-]+)/gu
 const HEADING_RE = /^#{1,6}\s+(.+)$/gm
 
 interface IndexedNote extends NoteMeta {
   bodyText: string
+  rawText: string
   rawLines: string[]
   rawLinks: { target: string; isEmbed: boolean; line: number; snippet: string }[]
 }
@@ -80,6 +90,10 @@ export class IndexService {
     body: string
   }> | null = null
   private onUpdated?: () => void
+  private linksToRenamed = new Map<string, Set<string>>()
+  private baseTexts = new Map<string, string>()
+  private foldedTexts = new Map<string, { raw: string; folded: string }>()
+  private pdfText = new PdfTextService(() => this.onUpdated?.())
 
   constructor(onUpdated?: () => void) {
     this.onUpdated = onUpdated
@@ -90,9 +104,12 @@ export class IndexService {
     this.notes.clear()
     this.allFiles.clear()
     this.allFolders.clear()
+    this.baseTexts.clear()
+    this.foldedTexts.clear()
 
     await this.walkDirectory(this.workspaceRoot)
     this.rebuildMiniSearch()
+    this.pdfText.reset(Array.from(this.allFiles.values()).filter((f) => f.ext === '.pdf'))
     this.onUpdated?.()
   }
 
@@ -139,9 +156,19 @@ export class IndexService {
         })
         if (ext === '.md' || ext === '.markdown') {
           await this.indexSingleFile(fullPath)
+        } else if (ext === '.base') {
+          await this.readBase(fullPath)
         }
       }
     }
+  }
+
+  /** A folder made while the app is open. Its files are reported one by one. */
+  addFolder(folderPath: string): void {
+    if (!this.workspaceRoot) return
+    const rel = path.relative(this.workspaceRoot, path.resolve(folderPath)).replace(/\\/g, '/')
+    if (!rel || rel.split('/').some((part) => part.startsWith('.') || IGNORED_DIRS.has(part))) return
+    this.allFolders.add(rel)
   }
 
   async indexFile(filePath: string): Promise<void> {
@@ -174,6 +201,10 @@ export class IndexService {
     if (ext === '.md' || ext === '.markdown') {
       await this.indexSingleFile(resolved)
       this.rebuildMiniSearch()
+    } else if (ext === '.base') {
+      await this.readBase(resolved)
+    } else if (ext === '.pdf') {
+      this.pdfText.add({ path: resolved, size, modifiedAt })
     }
     this.onUpdated?.()
   }
@@ -182,6 +213,9 @@ export class IndexService {
     const key = path.resolve(filePath).toLowerCase()
     const hadNote = this.notes.delete(key)
     this.allFiles.delete(key)
+    this.baseTexts.delete(key)
+    this.foldedTexts.delete(key)
+    this.pdfText.remove(key)
     if (hadNote) {
       this.rebuildMiniSearch()
     }
@@ -275,6 +309,7 @@ export class IndexService {
         size: stat.size,
         modifiedAt: stat.mtimeMs,
         bodyText: body,
+        rawText: content,
         rawLines: lines,
         rawLinks
       })
@@ -313,7 +348,7 @@ export class IndexService {
 
   listNotes(): NoteMeta[] {
     return Array.from(this.notes.values())
-      .map(({ bodyText: _b, rawLines: _l, rawLinks: _r, ...meta }) => meta)
+      .map(({ bodyText: _b, rawText: _t, rawLines: _l, rawLinks: _r, ...meta }) => meta)
       .sort((a, b) => b.modifiedAt - a.modifiedAt)
   }
 
@@ -329,6 +364,56 @@ export class IndexService {
         properties: note?.frontmatter ?? {}
       }
     })
+  }
+
+  /** Every note that embeds audio, or that lists songs which have such a note. */
+  listSongs(): SongNote[] {
+    const songs = new Map<string, SongNote>()
+    const byTitle = new Map<string, string>()
+    const describe = (note: IndexedNote, audio: string[]): SongNote => {
+      const cover = findCover(
+        note.frontmatter,
+        note.rawLinks.filter((l) => l.isEmbed).map((l) => l.target)
+      )
+      return {
+        path: note.path,
+        stem: note.stem,
+        audio,
+        cover: cover && /^https:/i.test(cover) ? cover : cover && this.resolveLinkTarget(cover, note.path),
+        ...readDetails(note.frontmatter),
+        tracklist: parseTracklist(note.rawLines),
+        songs: []
+      }
+    }
+    for (const [key, note] of this.notes) {
+      const audio = new Set<string>()
+      for (const link of note.rawLinks) {
+        if (!link.isEmbed || !AUDIO_RE.test(link.target)) continue
+        const file = this.resolveLinkTarget(link.target, note.path)
+        if (file) audio.add(file)
+      }
+      if (audio.size === 0) continue
+      songs.set(key, describe(note, [...audio]))
+      byTitle.set(foldText(note.stem), note.path)
+    }
+
+    const lists: SongNote[] = []
+    for (const [key, note] of this.notes) {
+      const own = songs.get(key)
+      const list = own ?? describe(note, [])
+      for (const row of list.tracklist) {
+        const match = byTitle.get(foldText(row.title))
+        if (match && match !== note.path) row.notePath = match
+      }
+      if (own) continue
+      const listed = new Set(list.tracklist.flatMap((row) => row.notePath ?? []))
+      for (const link of note.rawLinks) {
+        const target = this.resolveLinkTarget(link.target, note.path)
+        if (target && songs.has(target.toLowerCase())) listed.add(target)
+      }
+      if (listed.size > 0) lists.push({ ...list, songs: [...listed] })
+    }
+    return [...songs.values(), ...lists]
   }
 
   listTags(): { tag: string; count: number }[] {
@@ -457,43 +542,61 @@ export class IndexService {
     return entries
   }
 
+  /** Remembers every link that points at a note, so a rename changes those and no others. */
+  captureLinksTo(filePath: string): void {
+    const targetLower = path.resolve(filePath).toLowerCase()
+    this.linksToRenamed.clear()
+    if (!this.notes.has(targetLower)) return
+    for (const note of this.notes.values()) {
+      const targets = note.outgoingLinks.filter(
+        (t) => this.resolveLinkTarget(t, note.path)?.toLowerCase() === targetLower
+      )
+      if (targets.length > 0) this.linksToRenamed.set(note.path, new Set(targets))
+    }
+  }
+
   async updateLinksAfterRename(oldFilePath: string, newFilePath: string): Promise<number> {
     if (!this.workspaceRoot) return 0
-    const oldStem = path.basename(oldFilePath).replace(/\.(md|markdown)$/i, '')
-    const newStem = path.basename(newFilePath).replace(/\.(md|markdown)$/i, '')
-    if (!oldStem || !newStem || oldStem === newStem) return 0
+    const oldPath = path.resolve(oldFilePath)
+    const newPath = path.resolve(newFilePath)
+    const captured = new Map(this.linksToRenamed)
+    this.linksToRenamed.clear()
+    const newStem = path.basename(newPath).replace(/\.(md|markdown)$/i, '')
+
+    // If another note already has the new name, the bare name would point at the wrong one
+    const isTaken = Array.from(this.notes.values()).some(
+      (n) =>
+        n.stem.toLowerCase() === newStem.toLowerCase() &&
+        ![oldPath, newPath].some((p) => p.toLowerCase() === n.path.toLowerCase())
+    )
+    const fullTarget = path
+      .relative(this.workspaceRoot, newPath)
+      .replace(/\\/g, '/')
+      .replace(/\.(md|markdown)$/i, '')
 
     let updatedFiles = 0
-    const oldStemLower = oldStem.toLowerCase()
-
-    for (const note of this.notes.values()) {
+    for (const [capturedPath, targets] of captured) {
+      const notePath = capturedPath.toLowerCase() === oldPath.toLowerCase() ? newPath : capturedPath
       let content: string
       try {
-        content = await fs.readFile(note.path, 'utf-8')
+        content = await fs.readFile(notePath, 'utf-8')
       } catch {
         continue
       }
-
-      let changed = false
       const replaced = content.replace(
         WIKI_LINK_RE,
         (full, embed: string, target: string, heading: string | undefined, alias: string | undefined) => {
-          const norm = normalizeLinkTarget(target).toLowerCase()
-          const targetBase = norm.split('/').pop() ?? norm
-          if (targetBase !== oldStemLower) return full
-
-          changed = true
+          if (!targets.has(target.trim())) return full
           const prefix = target.includes('/')
             ? `${target.slice(0, target.lastIndexOf('/') + 1)}${newStem}`
-            : newStem
-          const hPart = heading ? `#${heading}` : ''
-          const aPart = alias ? `|${alias}` : ''
-          return `${embed}[[${prefix}${hPart}${aPart}]]`
+            : isTaken
+              ? fullTarget
+              : newStem
+          return `${embed}[[${prefix}${heading ? `#${heading}` : ''}${alias ? `|${alias}` : ''}]]`
         }
       )
-
-      if (changed) {
-        await fs.writeFile(note.path, replaced, 'utf-8')
+      if (replaced !== content) {
+        await fs.writeFile(notePath, replaced, 'utf-8')
         updatedFiles++
       }
     }
@@ -502,6 +605,91 @@ export class IndexService {
       await this.rebuild(this.workspaceRoot)
     }
     return updatedFiles
+  }
+
+  getStats(): VaultStats {
+    let openTasks = 0
+    let doneTasks = 0
+    for (const note of this.notes.values()) {
+      for (const line of note.rawLines) {
+        const box = line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s/)
+        if (box) box[1] === ' ' ? openTasks++ : doneTasks++
+      }
+    }
+    return { notes: this.notes.size, openTasks, doneTasks }
+  }
+
+  /**
+   * Finds files by how many times the words appear in their name and text.
+   * Every word must appear; "quoted words" are matched as a phrase.
+   */
+  searchMentions(query: string, limit = 60): MentionResults {
+    const pendingPdfs = this.pdfText.pending
+    const terms = parseTerms(query)
+    if (terms.length === 0) return { hits: [], total: 0, pendingPdfs }
+
+    const hits: MentionHit[] = []
+    const inName = new Set<string>()
+    for (const [key, file] of this.allFiles) {
+      const kind = kindOf(file.ext)
+      const stem = foldText(file.name.slice(0, file.name.length - file.ext.length))
+      const text = this.getSearchText(key, kind, file.path)
+      let mentions = 0
+      const matchesAll = terms.every((term) => {
+        const count = countMentions(stem, term) + countMentions(text.folded, term)
+        mentions += count
+        return count > 0
+      })
+      if (!matchesAll) continue
+      if (terms.some((t) => countMentions(stem, t) > 0)) inName.add(file.path)
+      hits.push({
+        path: file.path,
+        relativePath: file.relativePath,
+        name: file.name,
+        ext: file.ext,
+        folder: file.folder,
+        kind,
+        mentions,
+        snippet: '',
+        modifiedAt: file.modifiedAt
+      })
+    }
+    hits.sort(
+      (a, b) =>
+        b.mentions - a.mentions ||
+        Number(inName.has(b.path)) - Number(inName.has(a.path)) ||
+        b.modifiedAt - a.modifiedAt
+    )
+    const shown = hits.slice(0, limit)
+    for (const hit of shown) {
+      const { raw } = this.getSearchText(hit.path.toLowerCase(), hit.kind, hit.path)
+      hit.snippet = makeSnippet(raw, terms)
+    }
+    return { hits: shown, total: hits.length, pendingPdfs }
+  }
+
+  private getSearchText(key: string, kind: SearchKind, filePath: string): { raw: string; folded: string } {
+    const raw =
+      kind === 'note'
+        ? (this.notes.get(key)?.rawText ?? '')
+        : kind === 'pdf'
+          ? this.pdfText.getText(filePath)
+          : kind === 'base'
+            ? (this.baseTexts.get(key) ?? '')
+            : ''
+    const cached = this.foldedTexts.get(key)
+    if (cached?.raw === raw) return cached
+    const entry = { raw, folded: foldText(raw) }
+    if (raw) this.foldedTexts.set(key, entry)
+    return entry
+  }
+
+  private async readBase(filePath: string): Promise<void> {
+    try {
+      this.baseTexts.set(filePath.toLowerCase(), await fs.readFile(filePath, 'utf-8'))
+    } catch {
+      this.baseTexts.delete(filePath.toLowerCase())
+    }
   }
 
   async saveAttachment(

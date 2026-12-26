@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, protocol, session, shell } from 'electron'
 import path from 'path'
 import { IPC_CHANNELS } from '@shared/channels'
 import { ConfigService } from './services/configService'
@@ -6,7 +6,7 @@ import { WorkspaceService } from './services/workspaceService'
 import { FileService, assertPathInsideRoot } from './services/fileService'
 import { WatcherService } from './services/watcherService'
 import { IndexService } from './services/indexService'
-import { serveLocalFile } from './services/mediaProtocol'
+import { isOwnRequest, serveLocalFile } from './services/mediaProtocol'
 import { registerIpcHandlers } from './ipc/registerHandlers'
 
 // Register custom local-file protocol before app is ready
@@ -40,6 +40,8 @@ const watcherService = new WatcherService((event) => {
     indexService.indexFile(event.path).catch(() => {})
   } else if (event.event === 'unlink') {
     indexService.removeFile(event.path)
+  } else if (event.event === 'addDir') {
+    indexService.addFolder(event.path)
   } else if (event.event === 'unlinkDir') {
     const active = configService.getActiveWorkspace()
     if (active) indexService.rebuild(active.path).catch(() => {})
@@ -61,7 +63,7 @@ function createWindow(): void {
     show: false,
     title: 'Rêves',
     titleBarStyle: 'hidden',
-    backgroundColor: isDark ? '#111215' : '#f7f7f8',
+    backgroundColor: settings.uiTheme === 'cyberpunk' ? '#07050d' : isDark ? '#111215' : '#f7f7f8',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
@@ -172,6 +174,10 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(async () => {
     await configService.init()
+
+    session.defaultSession.webRequest.onBeforeRequest({ urls: ['reves-file://*/*'] }, (details, done) =>
+      done({ cancel: !isOwnRequest(details) })
+    )
 
     // Securely serve files strictly inside registered workspace roots
     protocol.handle('reves-file', (request) => {

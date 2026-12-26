@@ -61,5 +61,15 @@ export const IPC_CHANNELS = {
   INDEX_LIST_FOLDERS: 'index:list-folders',
   INDEX_UPDATE_LINKS_ON_RENAME: 'index:update-links-on-rename',
   INDEX_ATTACH_FILE: 'index:attach-file',
-  INDEX_UPDATED: 'index:updated'
+  INDEX_SEARCH_ALL: 'index:search-all',
+  INDEX_STATS: 'index:stats',
+  INDEX_LIST_SONGS: 'index:list-songs',
+  INDEX_UPDATED: 'index:updated',
+
+  // Home dashboard (Phase 3)
+  DASHBOARD_LOAD: 'dashboard:load',
+  DASHBOARD_SAVE: 'dashboard:save',
+  DASHBOARD_PICK_IMAGE: 'dashboard:pick-image',
+  DEVICE_LOCATION: 'device:location',
+  DEVICE_LOCATION_SETTINGS: 'device:location-settings'
 } as const

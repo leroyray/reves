@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '@shared/channels'
+import type { SongNote } from '@shared/music'
 import type {
   AppConfig,
   AppSettings,
@@ -11,11 +12,13 @@ import type {
   FsChangeEvent,
   GraphData,
   InitialAppState,
+  MentionResults,
   NoteMeta,
   OperationResult,
   SearchResult,
   VaultFile,
   VaultSearchHit,
+  VaultStats,
   Workspace,
   WorkspaceMetadata
 } from '@shared/types'
@@ -120,6 +123,19 @@ export interface RevesAPI {
       bytes: Uint8Array
     ) => Promise<OperationResult<string>>
     onUpdated: (cb: () => void) => () => void
+    searchAll: (query: string, limit?: number) => Promise<OperationResult<MentionResults>>
+    stats: () => Promise<OperationResult<VaultStats>>
+    listSongs: () => Promise<OperationResult<SongNote[]>>
+  }
+  dashboard: {
+    load: (workspacePath: string) => Promise<OperationResult<{ data: unknown; damaged: boolean }>>
+    save: (workspacePath: string, data: unknown) => Promise<OperationResult<void>>
+    /** Returns a path relative to the workspace. */
+    pickImage: () => Promise<OperationResult<string>>
+  }
+  device: {
+    getLocation: () => Promise<OperationResult<{ lat: number; lon: number }>>
+    openLocationSettings: () => Promise<OperationResult<void>>
   }
 }
 
@@ -217,7 +233,20 @@ const api: RevesAPI = {
       const listener = (): void => cb()
       ipcRenderer.on(IPC_CHANNELS.INDEX_UPDATED, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.INDEX_UPDATED, listener)
-    }
+    },
+    searchAll: (query, limit) => ipcRenderer.invoke(IPC_CHANNELS.INDEX_SEARCH_ALL, query, limit),
+    stats: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_STATS),
+    listSongs: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_SONGS)
+  },
+  dashboard: {
+    load: (workspacePath) => ipcRenderer.invoke(IPC_CHANNELS.DASHBOARD_LOAD, workspacePath),
+    save: (workspacePath, data) =>
+      ipcRenderer.invoke(IPC_CHANNELS.DASHBOARD_SAVE, workspacePath, data),
+    pickImage: () => ipcRenderer.invoke(IPC_CHANNELS.DASHBOARD_PICK_IMAGE)
+  },
+  device: {
+    getLocation: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION),
+    openLocationSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION_SETTINGS)
   }
 }
 

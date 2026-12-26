@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
-import { Columns2, Pin, Plus, Rows2, X } from 'lucide-react'
+import { Columns2, LayoutGrid, Pin, Plus, Rows2, X } from 'lucide-react'
 import { displayFileName } from '@shared/utils'
 import { MODULES, type LayoutNode, type LeafPane, type TabItem } from '@shared/types'
 import { getOpenPaneCount, useAppStore } from '@/store/useAppStore'
@@ -12,6 +12,10 @@ import { ModulePlaceholder } from '@/modules/ModulePlaceholder'
 import { SettingsView } from '@/modules/SettingsView'
 import { NotesHubView } from '@/modules/NotesHubView'
 import { GraphView } from '@/modules/GraphView'
+import { MusicView } from '@/modules/music/MusicView'
+import { DashboardView } from '@/modules/home/DashboardView'
+import { useDashboardStore } from '@/modules/home/dashboardStore'
+import { HOME_ID } from '@shared/dashboard'
 
 function getTabExtension(tab: TabItem): string {
   if (!tab.filePath) return ''
@@ -36,6 +40,7 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
   const splitActivePane = useAppStore((s) => s.splitActivePane)
   const closeSplitPane = useAppStore((s) => s.closeSplitPane)
   const openModule = useAppStore((s) => s.openModule)
+  const hubs = useDashboardStore((s) => s.data?.hubs)
   const hideMd = useAppStore((s) => s.config.settings.hideMarkdownExtension)
 
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(
@@ -197,11 +202,15 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
                     id={tab.moduleId}
                     className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-accent' : 'opacity-70'}`}
                   />
+                ) : tab.kind === 'hub' ? (
+                  <LayoutGrid className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-accent' : 'opacity-70'}`} />
                 ) : (
                   <FileTypeIcon extension={getTabExtension(tab)} className="w-3.5 h-3.5 shrink-0" />
                 )}
                 <span className="truncate">
-                  {tab.kind === 'file' ? displayFileName(tab.title, hideMd) : tab.title}
+                  {tab.kind === 'file'
+                    ? displayFileName(tab.title, hideMd)
+                    : (hubs?.find((h) => h.id === tab.hubId)?.title ?? tab.title)}
                 </span>
                 {!tab.pinned && (
                   <button
@@ -276,12 +285,18 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <ErrorBoundary key={activeTab.id} fallbackTitle="This file could not be displayed">
             <FilePreview filePath={activeTab.filePath} />
           </ErrorBoundary>
+        ) : activeTab.kind === 'hub' && activeTab.hubId ? (
+          <DashboardView key={activeTab.hubId} pageId={activeTab.hubId} />
+        ) : activeTab.moduleId === 'home' ? (
+          <DashboardView key={HOME_ID} pageId={HOME_ID} />
         ) : activeTab.moduleId === 'settings' ? (
           <SettingsView />
         ) : activeTab.moduleId === 'notes' ? (
           <NotesHubView />
         ) : activeTab.moduleId === 'graph' ? (
           <GraphView />
+        ) : activeTab.moduleId === 'media' ? (
+          <MusicView />
         ) : activeTab.moduleId ? (
           <ModulePlaceholder moduleId={activeTab.moduleId} />
         ) : null}
