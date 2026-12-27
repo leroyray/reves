@@ -47,6 +47,17 @@ md.renderer.rules.image = (tokens, idx) => {
   return embedHtml(parseImageSpec(token.content, String(token.attrGet('src') ?? '')))
 }
 
+// The mark that links to a paragraph use: "Some text ^a1b2c3"
+md.inline.ruler.push('reves_block_id', (state, silent) => {
+  if (state.src[state.pos] !== '^' || (state.pos > 0 && !/\s/.test(state.src[state.pos - 1]))) return false
+  const match = /^\^([A-Za-z0-9-]+)[ \t]*(?=\n|$)/.exec(state.src.slice(state.pos))
+  if (!match) return false
+  if (!silent) state.push('reves_block_id', '', 0).content = match[1].toLowerCase()
+  state.pos += match[0].length
+  return true
+})
+md.renderer.rules.reves_block_id = (tokens, idx) => `<span data-block="${esc(tokens[idx].content)}"></span>`
+
 // #tag bubbles
 md.inline.ruler.push('reves_tag', (state, silent) => {
   if (state.src[state.pos] !== '#') return false

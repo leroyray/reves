@@ -70,8 +70,17 @@ function getEarth(): Earth {
   for (const shape of land.objects.land.geometries) {
     for (const ring of (shape.arcs as number[][][]).flat()) {
       const points = ring.flatMap((i) => (i < 0 ? [...arcs[~i]].reverse() : arcs[i]))
-      points.forEach(([x, y], i) => (i === 0 ? path.moveTo(x, y) : path.lineTo(x, y)))
-      path.closePath()
+      // Land across the date line goes on past the edge of the map. The bottom edge is Antarctica's.
+      let turn = 0
+      const whole = points.map(([x, y], i) => {
+        const from = points[i - 1]
+        if (from && Math.abs(x - from[0]) > W / 2 && y < H * 0.99) turn += x > from[0] ? -W : W
+        return [x + turn, y]
+      })
+      for (const shift of [-W, 0, W]) {
+        whole.forEach(([x, y], i) => (i === 0 ? path.moveTo(x + shift, y) : path.lineTo(x + shift, y)))
+        path.closePath()
+      }
     }
   }
   ctx.fill(path, 'evenodd')
@@ -133,6 +142,8 @@ export interface EarthScene {
   small: boolean
   /** In seconds, for twinkling */
   time: number
+  /** Another colour for a place on the globe, in degrees, as red, green and blue */
+  colourAt?: (lat: number, lon: number) => number[]
 }
 
 /** Draws the globe with its surroundings, on whatever is already there */
@@ -146,7 +157,7 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
   let image = new ImageData(1, 1)
   let pixels = new Uint32Array()
 
-  return (ctx, { view, width, height, dpr, colours, small, time }) => {
+  return (ctx, { view, width, height, dpr, colours, small, time, colourAt }) => {
     const map = getEarth()
     const wanted = `${width}x${height}@${dpr}${small}`
     if (size !== wanted) {
@@ -167,11 +178,11 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
     // In the order of the kinds above
     const inks = [colours.sea, colours.land, colours.desert, colours.ice, colours.city, colours.air, colours.text].map(rgb)
 
-    const put = (c: number, r: number, strength: number, kind: number): void => {
+    const put = (c: number, r: number, strength: number, kind: number, ink = inks[kind]): void => {
       const s = Math.min(1, strength)
       const g = Math.max(0, Math.min(RAMP.length - 1, Math.round(s ** 0.8 * (RAMP.length - 1) + (noise(c, r, 9) - 0.5) * 1.6)))
       const white = 0.8 * Math.max(0, (s - 0.62) / 0.38) ** 1.3
-      const [red, green, blue] = inks[kind].map((v, i) => v + (text[i] - v) * white)
+      const [red, green, blue] = ink.map((v, i) => v + (text[i] - v) * white)
       const color = (blue << 16) | (green << 8) | red
       const solid = 0.35 + 0.65 * Math.min(1, s / 0.55)
       const x0 = c * cw
@@ -241,11 +252,15 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
         let strength = night + (base - night) * day
         // The air glows along the sunlit edge
         const rim = (1 - depth) ** 3 * 0.45 * (0.25 + 0.75 * day)
-        if (kind === SEA && rim > strength * 0.6) {
+        if (!colourAt && kind === SEA && rim > strength * 0.6) {
           put(c, r, strength + rim, AIR)
           continue
         }
         strength += rim * 0.5
+        if (colourAt) {
+          put(c, r, Math.max(0.42, strength) + 0.12, kind, colourAt(lat / RAD, lon / RAD))
+          continue
+        }
         const city = (map.city[i] / 255) * (1 - Math.min(1, day * 2.4))
         if (city > 0.12) put(c, r, 0.3 + 0.6 * city * (0.9 + 0.1 * Math.sin(time * 2 + 6.28 * noise(c, r, 45))), CITY)
         else put(c, r, strength, kind)

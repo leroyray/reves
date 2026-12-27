@@ -297,6 +297,111 @@ body,
   text-underline-offset: 3px;
   cursor: pointer;
 }
+.cm-md-block-id {
+  color: var(--fg-subtle);
+  font-size: 0.8em;
+}
+.reves-jump {
+  background: var(--accent-soft);
+  scroll-margin-top: 24px;
+}
+
+/* Follows the pointer while a file is dragged */
+.reves-drag-chip {
+  position: fixed;
+  top: -100px;
+  left: 0;
+  max-width: 240px;
+  padding: 5px 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Link suggestions, after [[ */
+.reves-cm-host .cm-tooltip.reves-links {
+  width: min(500px, calc(100vw - 24px));
+  overflow: hidden;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+}
+.reves-cm-host .cm-tooltip.reves-links > ul {
+  max-width: none;
+  max-height: min(290px, 40vh);
+  padding: 6px;
+  font-family: var(--font-ui);
+  white-space: normal;
+}
+.reves-cm-host .cm-tooltip.reves-links > ul > li {
+  padding: 5px 12px 6px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--fg-primary);
+  overflow-wrap: anywhere;
+}
+.reves-cm-host .cm-tooltip.reves-links > ul > li:hover {
+  background: var(--bg-hover);
+}
+.reves-cm-host .cm-tooltip.reves-links > ul > li[aria-selected] {
+  background: var(--accent-soft);
+  color: var(--fg-primary);
+}
+.reves-links .cm-completionMatchedText,
+.reves-link-path b {
+  font-weight: 700;
+  text-decoration: none;
+}
+.reves-links .cm-completionMatchedText {
+  color: var(--accent);
+}
+.reves-link-path {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+.reves-link-path b {
+  color: var(--fg-primary);
+}
+.reves-link-level {
+  display: inline-block;
+  width: 26px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.reves-links-blocks > ul > li > .cm-completionLabel {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.reves-links::after {
+  content: '#  link a heading     ^  link a paragraph     |  change the text shown';
+  display: block;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  text-align: center;
+  white-space: pre-wrap;
+  color: var(--fg-muted);
+}
+.reves-links-headings::after {
+  content: 'Links to a heading in the note';
+}
+.reves-links-blocks::after {
+  content: 'Links to a paragraph in the note, and marks it there';
+}
+
 .cm-md-tag {
   color: var(--accent);
   background: var(--accent-soft);

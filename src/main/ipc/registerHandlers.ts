@@ -14,6 +14,7 @@ import { WorkspaceService } from '../services/workspaceService'
 import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
 import { DashboardService, getDeviceLocation } from '../services/dashboardService'
+import { getAtlas, saveAtlasKeys } from '../services/atlasService'
 import { loadRadio, saveRadio } from '../services/radioService'
 import { loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
 
@@ -49,6 +50,7 @@ const SettingsPatchSchema = z
     dailyNoteFolder: z.string().nullable().optional(),
     dailyNoteTemplate: z.string().optional(),
     templateFolder: z.string().optional(),
+    atlasFolder: z.string().max(400).optional(),
     templateDateFormat: z.string().max(80).optional(),
     templateTimeFormat: z.string().max(80).optional(),
     hotkeys: z.record(z.string().max(40), z.string().max(40)).optional(),
@@ -460,6 +462,8 @@ export function registerIpcHandlers(
     wrap(async () => shell.openExternal('ms-settings:privacy-location'))
   )
 
+  ipcMain.handle(IPC_CHANNELS.ATLAS_GET, async (_e, request: unknown) => wrap(() => getAtlas(request)))
+  ipcMain.handle(IPC_CHANNELS.ATLAS_SAVE_KEYS, async (_e, keys: unknown) => wrap(() => saveAtlasKeys(keys)))
   ipcMain.handle(IPC_CHANNELS.RADIO_LOAD, async () => wrap(loadRadio))
   ipcMain.handle(IPC_CHANNELS.RADIO_SAVE, async (_e, data: unknown) => wrap(async () => saveRadio(data)))
 

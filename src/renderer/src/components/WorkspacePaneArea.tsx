@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { getFirstLeafPane } from '@/utils/layoutTree'
+import { NavButtons } from './NavButtons'
+import { lazy, Suspense, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
 import { Columns2, LayoutGrid, Pin, Plus, Rows2, X } from 'lucide-react'
 import { displayFileName } from '@shared/utils'
@@ -25,6 +27,9 @@ function getTabExtension(tab: TabItem): string {
   return dot > 0 ? tab.filePath.slice(dot) : ''
 }
 
+// Its maps are large, so they load only when the page is opened
+const AtlasView = lazy(() => import('@/modules/atlas/AtlasView').then((m) => ({ default: m.AtlasView })))
+
 interface LeafPaneViewProps {
   pane: LeafPane
   totalPanes: number
@@ -32,6 +37,7 @@ interface LeafPaneViewProps {
 }
 
 function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JSX.Element {
+  const isFirstPane = useAppStore((s) => getFirstLeafPane(s.metadata.layout).id === pane.id)
   const activateTab = useAppStore((s) => s.activateTab)
   const setActivePane = useAppStore((s) => s.setActivePane)
   const closeTab = useAppStore((s) => s.closeTab)
@@ -137,7 +143,10 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
 
   return (
     <div
-      onMouseDown={() => setActivePane(pane.id)}
+      onMouseDown={(e) => {
+        // The arrows are for the whole app, so using them does not choose this pane
+        if (!(e.target as Element).closest('[data-nav]')) setActivePane(pane.id)
+      }}
       className={`h-full w-full flex flex-col overflow-hidden bg-bg-surface ${
         totalPanes > 1 && isActivePane ? 'ring-1 ring-inset ring-accent/25' : ''
       }`}
@@ -157,6 +166,7 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           isPaneDropTarget ? 'bg-accent-soft/40' : ''
         }`}
       >
+        {isFirstPane && <NavButtons />}
         <div className="flex items-center gap-0.5 overflow-x-auto min-w-0 flex-1 h-full py-1">
           {pane.tabs.map((tab, idx) => {
             const isActive = activeTab?.id === tab.id
@@ -305,6 +315,12 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <MusicView />
         ) : activeTab.moduleId === 'radio' ? (
           <RadioView />
+        ) : activeTab.moduleId === 'atlas' ? (
+          <ErrorBoundary fallbackTitle="The Atlas could not be displayed">
+            <Suspense fallback={null}>
+              <AtlasView />
+            </Suspense>
+          </ErrorBoundary>
         ) : activeTab.moduleId ? (
           <ModulePlaceholder moduleId={activeTab.moduleId} />
         ) : null}

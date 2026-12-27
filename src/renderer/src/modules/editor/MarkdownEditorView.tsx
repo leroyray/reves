@@ -13,7 +13,7 @@ import { languages } from '@codemirror/language-data'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import { searchKeymap, openSearchPanel } from '@codemirror/search'
-import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete'
+import { startCompletion } from '@codemirror/autocomplete'
 import {
   Bold,
   CheckSquare,
@@ -45,13 +45,15 @@ import {
 } from 'lucide-react'
 import type { BacklinkEntry, EditorViewMode, VaultFile } from '@shared/types'
 import { displayFileName, isSamePath } from '@shared/utils'
+import { linkCompletion } from './linkCompletion'
+import { lineOf, onJump, sameHeading } from './noteAnchors'
 import { useAppStore } from '@/store/useAppStore'
 import { registerEditor, type InsertKind } from '@/utils/activeEditor'
 import { planTemplateInsert } from '@/utils/templateText'
 import { registerFlusher } from '@/utils/flushRegistry'
 import { ImageLightbox, type LightboxImage } from '@/components/ImageLightbox'
 import { runCommand } from './templates'
-import { getEmbedKind, parseBannerSource, splitFrontmatter } from './embedUtils'
+import { parseBannerSource, splitFrontmatter } from './embedUtils'
 import { createLivePreviewExtension } from './livePreviewExtension'
 import { NoteBanner, ReadingView } from './ReadingView'
 
@@ -307,29 +309,6 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   useEffect(() => {
     if (loading || mode === 'reading' || !editorHostRef.current) return
 
-    const wikiCompletion = (context: CompletionContext): CompletionResult | null => {
-      const before = context.matchBefore(/!?\[\[[^\]\n|]*/)
-      if (!before) return null
-      const isEmbed = before.text.startsWith('!')
-      const start = isEmbed ? 3 : 2
-      const typed = before.text.slice(start).toLowerCase()
-      // Skip the closing brackets if they are already there
-      const closed = context.state.sliceDoc(context.pos, context.pos + 2) === ']]'
-      const options = vaultFilesRef.current
-        .filter((f) => {
-          const isNote = f.ext === 'md' || f.ext === 'markdown'
-          if (!isNote && !isEmbed && getEmbedKind(f.name) === 'other') return false
-          return f.relativePath.toLowerCase().includes(typed)
-        })
-        .sort((a, b) => Number(b.ext !== 'md') * Number(isEmbed) - Number(a.ext !== 'md') * Number(isEmbed))
-        .slice(0, 30)
-        .map((f) => {
-          const label = f.ext === 'md' || f.ext === 'markdown' ? f.stem : f.name
-          return { label, detail: f.folder || undefined, apply: closed ? label : `${label}]]` }
-        })
-      return { from: before.from + start, options, filter: false }
-    }
-
     const wrapSelection = (view: EditorView, before: string, after = before): boolean => {
       const { from, to } = view.state.selection.main
       const selected = view.state.doc.sliceString(from, to)
@@ -357,7 +336,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
         cmPlaceholder('Start writing in Markdown... Type [[ to link a note'),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(editorHighlightStyle),
-        autocompletion({ override: [wikiCompletion] }),
+        linkCompletion({ notePath: filePath, files: () => vaultFilesRef.current }),
         lineNumCompartmentRef.current.of(settings.editorLineNumbers ? lineNumbers() : []),
         modeCompartmentRef.current.of(
           mode === 'live'
@@ -438,6 +417,41 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
     }
   }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink, openImage, insertIntoView])
 
+  // Links to a heading or a paragraph
+  useEffect(() => {
+    if (loading) return
+    return onJump(filePath, (anchor) => {
+      const view = viewRef.current
+      let target: Element | null | undefined
+      if (view) {
+        const line = lineOf(view.state.doc.toString(), anchor)
+        if (line === null) return
+        const at = view.state.doc.line(line + 1).from
+        view.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 60 }) })
+        view.focus()
+        return
+      }
+      const page = rootRef.current?.querySelector('.reves-markdown-reading')
+      const wanted = anchor.split('#').pop()!.trim()
+      if (wanted.startsWith('^')) {
+        const mark = [...(page?.querySelectorAll<HTMLElement>('[data-block]') ?? [])].find((m) => m.dataset.block === wanted.slice(1).toLowerCase())
+        target = mark?.closest('li, p, blockquote') ?? mark
+        // A mark on a line of its own belongs to what is above it
+        if (target?.textContent?.trim() === '') target = target.previousElementSibling ?? target
+      } else {
+        target = [...(page?.querySelectorAll('h1,h2,h3,h4,h5,h6') ?? [])].find((h) => sameHeading(h.textContent ?? '', wanted))
+      }
+      if (!target) return
+      target.scrollIntoView({ block: 'start' })
+      target.classList.add('reves-jump')
+      setTimeout(() => {
+        // Pictures above it may have loaded and moved it
+        target.scrollIntoView({ block: 'start' })
+      }, 350)
+      setTimeout(() => target.classList.remove('reves-jump'), 2000)
+    })
+  }, [filePath, loading, mode])
+
   // Apply editor settings without recreating the editor
   useEffect(() => {
     const view = viewRef.current
@@ -463,6 +477,15 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
         head: from + before.length + selected.length
       }
     })
+  }
+
+  /** Selected text becomes the search */
+  const insertLinkBrackets = (): void => {
+    const view = viewRef.current
+    if (!view) return
+    insertSnippet('[[', ']]')
+    view.dispatch({ selection: { anchor: view.state.selection.main.to } })
+    startCompletion(view)
   }
 
   const insertLinePrefix = (prefix: string): void => {
@@ -660,7 +683,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
           <ToolbarBtn title="Inline Code" onClick={() => insertSnippet('`', '`', 'code')}>
             <Code className="w-3.5 h-3.5" />
           </ToolbarBtn>
-          <ToolbarBtn title="Internal Wiki-Link" onClick={() => insertSnippet('[[', ']]', 'Note Name')}>
+          <ToolbarBtn title="Internal Wiki-Link" onClick={insertLinkBrackets}>
             <Network className="w-3.5 h-3.5" />
           </ToolbarBtn>
           <ToolbarBtn title="External Link (Ctrl+K)" onClick={() => insertSnippet('[', '](https://)', 'label')}>

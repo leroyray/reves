@@ -5,6 +5,7 @@ import { createAudioEmbed } from '@/modules/music/audioEmbed'
 import { createPdfEmbed } from '@/modules/pdf/pdfEmbed'
 import { toFileUrl } from './fileUrl'
 import { splitFrontmatter, type ParsedEmbed } from './embedUtils'
+import { jumpTo, sectionOf } from './noteAnchors'
 import { renderMarkdown } from './renderMarkdown'
 
 export interface MarkdownContext {
@@ -77,22 +78,6 @@ function addResizeHandle(
   host.appendChild(handle)
 }
 
-function extractSection(body: string, heading: string): string {
-  const lines = body.split('\n')
-  const wanted = heading.split('#').pop()!.trim().toLowerCase()
-  const start = lines.findIndex((l) => {
-    const m = l.match(/^#{1,6}\s+(.+?)\s*$/)
-    return m?.[1].toLowerCase() === wanted
-  })
-  if (start < 0) return body
-  const level = lines[start].match(/^#+/)![0].length
-  const end = lines.findIndex((l, i) => {
-    const m = l.match(/^(#{1,6})\s/)
-    return i > start && m !== null && m[1].length <= level
-  })
-  return lines.slice(start, end < 0 ? undefined : end).join('\n')
-}
-
 async function mountEmbed(host: HTMLElement, index: number, ctx: MarkdownContext): Promise<void> {
   let spec: ParsedEmbed
   try {
@@ -151,7 +136,7 @@ async function mountEmbed(host: HTMLElement, index: number, ctx: MarkdownContext
     title.textContent = spec.label ?? spec.target
     const inner = document.createElement('div')
     const { body } = splitFrontmatter(res.data ?? '')
-    inner.innerHTML = renderMarkdown(spec.heading ? extractSection(body, spec.heading) : body)
+    inner.innerHTML = renderMarkdown(spec.heading ? sectionOf(body, spec.heading) : body)
     media.append(title, inner)
     hydrateMarkdown(inner, {
       ...ctx,
@@ -230,11 +215,7 @@ export function hydrateMarkdown(container: HTMLElement, ctx: MarkdownContext): v
     if (anchor.dataset.tag) {
       store.openTag(anchor.dataset.tag)
     } else if (anchor.dataset.wiki?.startsWith('#') || (!anchor.dataset.wiki && href.startsWith('#'))) {
-      const wanted = safeDecode((anchor.dataset.wiki ?? href).slice(1)).toLowerCase()
-      const slug = (s: string): string => s.toLowerCase().trim().replace(/\s+/g, '-')
-      Array.from(container.querySelectorAll('h1,h2,h3,h4,h5,h6'))
-        .find((h) => slug(h.textContent ?? '') === slug(wanted))
-        ?.scrollIntoView({ behavior: 'smooth' })
+      jumpTo(ctx.notePath, safeDecode((anchor.dataset.wiki ?? href).slice(1)))
     } else if (anchor.dataset.wiki) {
       store.openOrCreateNoteByLink(anchor.dataset.wiki, ctx.notePath)
     } else if (/^(https?|mailto):/i.test(href)) {

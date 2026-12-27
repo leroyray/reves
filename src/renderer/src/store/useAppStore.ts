@@ -1,3 +1,4 @@
+import { jumpTo } from '@/modules/editor/noteAnchors'
 import { remapNote } from '@/modules/browser/browserStore'
 import { create } from 'zustand'
 import {
@@ -251,7 +252,7 @@ function remapSettingsAndHome(oldPath: string, newPath: string): void {
   remapNote(oldPath, newPath)
   const { activeWorkspace, config, updateSettings } = useAppStore.getState()
   const patch: Partial<AppSettings> = {}
-  for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder'] as const) {
+  for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder', 'atlasFolder'] as const) {
     const value = config.settings[key]
     if (!activeWorkspace || !value) continue
     const [next] = remapPathList([joinPath(activeWorkspace.path, value)], oldPath, newPath)
@@ -1068,11 +1069,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     const ws = get().activeWorkspace
     if (!ws) return
     const cleanTarget = rawTarget.split('#')[0].split('|')[0].trim()
-    if (!cleanTarget) return
+    const link = rawTarget.split('|')[0]
+    const anchor = link.includes('#') ? link.slice(link.indexOf('#') + 1).trim() : ''
+    if (!cleanTarget) {
+      if (anchor && fromFilePath) jumpTo(fromFilePath, anchor)
+      return
+    }
 
     const resolved = await window.reves.index.resolveLink(cleanTarget, fromFilePath)
     if (resolved.ok && resolved.data) {
       get().openFileTab(resolved.data, undefined, paneId)
+      if (anchor && isMarkdownPath(resolved.data)) jumpTo(resolved.data, anchor)
       return
     }
 

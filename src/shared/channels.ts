@@ -82,5 +82,9 @@ export const IPC_CHANNELS = {
   BROWSER_SAVE: 'browser:save',
   BROWSER_SIGN_OUT: 'browser:sign-out',
   BROWSER_SELECTION: 'browser:selection',
-  BROWSER_EVENT: 'browser:event'
+  BROWSER_EVENT: 'browser:event',
+
+  // Atlas
+  ATLAS_GET: 'atlas:get',
+  ATLAS_SAVE_KEYS: 'atlas:save-keys'
 } as const

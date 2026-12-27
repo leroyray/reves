@@ -236,6 +236,8 @@ export interface AppSettings {
   dailyNoteTemplate: string
   /** Folder whose notes are templates, relative to the workspace. Empty until the user picks one. */
   templateFolder: string
+  /** Folder for notes about countries, relative to the workspace. Made when it is first needed. */
+  atlasFolder: string
   /** How {{date}} and {{time}} are written in templates. Empty uses the standard format. */
   templateDateFormat: string
   templateTimeFormat: string
@@ -331,7 +333,7 @@ export const MODULES: ModuleDefinition[] = [
   {
     id: 'atlas',
     label: 'Atlas',
-    description: 'Interactive 3D globe with country info, geographic search, and bookmarks.',
+    description: 'A 3D globe with countries, weather, live feeds and your own notes.',
     phase: 6,
     shortcut: 'Ctrl+6'
   },
@@ -408,6 +410,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyNoteFolder: null,
   dailyNoteTemplate: '',
   templateFolder: '',
+  atlasFolder: 'Atlas',
   templateDateFormat: '',
   templateTimeFormat: '',
   hotkeys: {},

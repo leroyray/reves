@@ -22,6 +22,7 @@ const italicDeco = Decoration.mark({ class: 'cm-md-italic' })
 const strikeDeco = Decoration.mark({ class: 'cm-md-strike' })
 const codeDeco = Decoration.mark({ class: 'cm-md-inline-code' })
 const wikiLinkDeco = Decoration.mark({ class: 'cm-md-wikilink' })
+const blockIdDeco = Decoration.mark({ class: 'cm-md-block-id' })
 const tagDeco = Decoration.mark({ class: 'cm-md-tag' })
 const quoteLineDeco = Decoration.line({ class: 'cm-md-quote' })
 const hrLineDeco = Decoration.line({ class: 'cm-md-hr' })
@@ -309,6 +310,8 @@ function decorateLine(
     const e = m.index! + m[0].length
     if (isFree(m.index!, e)) markRange(m.index!, e, tagDeco)
   }
+  const blockId = text.match(/(?<=^|\s)\^[A-Za-z0-9-]+\s*$/)
+  if (blockId && isFree(blockId.index!, text.length)) markRange(blockId.index!, text.length, blockIdDeco)
 }
 
 export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Extension {

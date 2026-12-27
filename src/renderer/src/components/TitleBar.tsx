@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
 import {
-  ArrowLeft,
-  ArrowRight,
   Columns2,
   Minus,
   PanelLeft,
@@ -11,7 +9,6 @@ import {
   Copy,
   X
 } from 'lucide-react'
-import { navigate, useNavHistory } from '@/store/navHistory'
 import { useAppStore } from '@/store/useAppStore'
 
 export function TitleBar(): JSX.Element {
@@ -19,8 +16,6 @@ export function TitleBar(): JSX.Element {
   const sidebarOpen = useAppStore((s) => s.config.settings.sidebarOpen)
   const activeWorkspace = useAppStore((s) => s.activeWorkspace)
   const updateSettings = useAppStore((s) => s.updateSettings)
-  const canBack = useNavHistory((s) => s.back.length > 0)
-  const canForward = useNavHistory((s) => s.forward.length > 0)
   const splitActivePane = useAppStore((s) => s.splitActivePane)
 
   useEffect(() => {
@@ -43,27 +38,6 @@ export function TitleBar(): JSX.Element {
           ) : (
             <PanelLeft className="w-4 h-4" />
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => void navigate('back')}
-          disabled={!canBack}
-          aria-label="Back"
-          title="Back (Alt+Left)"
-          className="titlebar-no-drag w-7 h-7 rounded flex items-center justify-center text-fg-muted enabled:hover:text-fg-primary enabled:hover:bg-bg-hover disabled:opacity-35 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => void navigate('forward')}
-          disabled={!canForward}
-          aria-label="Forward"
-          title="Forward (Alt+Right)"
-          className="titlebar-no-drag w-7 h-7 rounded flex items-center justify-center text-fg-muted enabled:hover:text-fg-primary enabled:hover:bg-bg-hover disabled:opacity-35 transition-colors"
-        >
-          <ArrowRight className="w-4 h-4" />
         </button>
 
         <div className="flex items-center gap-2 pl-1 pr-2 min-w-0">

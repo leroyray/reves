@@ -1,6 +1,8 @@
+import { AtlasSettings } from './atlas/AtlasSettings'
 import { useEffect, useState } from 'react'
 import {
   Compass,
+  Globe2,
   FolderOpen,
   Home,
   Keyboard,
@@ -22,7 +24,7 @@ import { SEARCH_ENGINES, type SearchEngine } from '@shared/browser'
 import { useBrowser } from './browser/browserStore'
 import { HotkeySettings } from './HotkeySettings'
 
-type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'browser' | 'hotkeys' | 'snippets' | 'about'
+type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'atlas' | 'browser' | 'hotkeys' | 'snippets' | 'about'
 
 const FONT_UI_OPTIONS = [
   { label: 'Inter / System Sans', value: "'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif" },
@@ -96,6 +98,7 @@ export function SettingsView(): JSX.Element {
     { id: 'files', label: 'Files & Safety', icon: <Shield className="w-3.5 h-3.5" /> },
     { id: 'home', label: 'Home & Daily Notes', icon: <Home className="w-3.5 h-3.5" /> },
     { id: 'templates', label: 'Templates', icon: <LayoutTemplate className="w-3.5 h-3.5" /> },
+    { id: 'atlas', label: 'Atlas', icon: <Globe2 className="w-3.5 h-3.5" /> },
     { id: 'browser', label: 'Browser', icon: <Compass className="w-3.5 h-3.5" /> },
     { id: 'hotkeys', label: 'Hotkeys', icon: <Keyboard className="w-3.5 h-3.5" /> },
     { id: 'snippets', label: 'CSS Snippets', icon: <Sparkles className="w-3.5 h-3.5" /> },
@@ -689,6 +692,8 @@ export function SettingsView(): JSX.Element {
             </>
           )}
 
+          {section === 'atlas' && <AtlasSettings folders={folders} />}
+
           {section === 'browser' && (
             <>
               <Header title="Browser" description="Websites you open in Rêves. They cannot see your files or notes." />
@@ -870,7 +875,7 @@ export function SettingsView(): JSX.Element {
   )
 }
 
-function Header({ title, description }: { title: string; description: string }): JSX.Element {
+export function Header({ title, description }: { title: string; description: string }): JSX.Element {
   return (
     <div className="border-b border-border-subtle pb-4">
       <h2 className="text-base font-semibold text-fg-primary">{title}</h2>
@@ -879,7 +884,7 @@ function Header({ title, description }: { title: string; description: string }):
   )
 }
 
-function SettingRow({
+export function SettingRow({
   label,
   description,
   children

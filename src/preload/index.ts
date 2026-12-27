@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { AtlasAnswer, AtlasAnswers, AtlasKeys, AtlasRequest } from '@shared/atlas'
 import type { RadioData } from '@shared/radio'
 import type { BrowserData, WebEvent } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
@@ -139,6 +140,10 @@ export interface RevesAPI {
     getLocation: () => Promise<OperationResult<{ lat: number; lon: number }>>
     openLocationSettings: () => Promise<OperationResult<void>>
   }
+  atlas: {
+    get: <K extends AtlasRequest['kind']>(request: Extract<AtlasRequest, { kind: K }>) => Promise<OperationResult<AtlasAnswer<AtlasAnswers[K]>>>
+    saveKeys: (keys: AtlasKeys) => Promise<OperationResult<void>>
+  }
   radio: {
     load: () => Promise<OperationResult<{ data: RadioData; damaged: boolean }>>
     save: (data: RadioData) => Promise<OperationResult<void>>
@@ -262,6 +267,10 @@ const api: RevesAPI = {
   device: {
     getLocation: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION),
     openLocationSettings: () => ipcRenderer.invoke(IPC_CHANNELS.DEVICE_LOCATION_SETTINGS)
+  },
+  atlas: {
+    get: (request) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_GET, request),
+    saveKeys: (keys) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_SAVE_KEYS, keys)
   },
   radio: {
     load: () => ipcRenderer.invoke(IPC_CHANNELS.RADIO_LOAD),

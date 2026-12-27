@@ -68,7 +68,7 @@ export function projector({ center, x, y, r }: View): (p: Vec) => [number, numbe
   }
 }
 
-function trace(lines: Vec[][], project: ReturnType<typeof projector>): { front: Path2D; back: Path2D } {
+export function trace(lines: Vec[][], project: ReturnType<typeof projector>): { front: Path2D; back: Path2D } {
   const front = new Path2D()
   const back = new Path2D()
   for (const line of lines) {
@@ -115,8 +115,8 @@ export function drawHalo(ctx: CanvasRenderingContext2D, { x, y, r }: View, ink: 
   ctx.globalAlpha = 1
 }
 
-/** The sphere, its grid and the coastlines */
-export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeInk, small: boolean): void {
+/** The sphere, its grid and the coastlines, or other lines in their place. A solid globe hides its far side. */
+export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeInk, small: boolean, lines = COASTS, solid = false): void {
   const { x, y, r } = view
   const project = projector(view)
   const disc = new Path2D()
@@ -137,10 +137,10 @@ export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeI
     ctx.lineWidth = width
     ctx.stroke(path)
   }
-  const coast = trace(COASTS, project)
+  const coast = trace(lines, project)
   const grid = trace(GRID, project)
-  stroke(coast.back, ink.accent, 0.2, small ? 0.6 : 1)
-  if (!small) stroke(grid.back, ink.accent, 0.07, 1)
+  if (!solid) stroke(coast.back, ink.accent, 0.2, small ? 0.6 : 1)
+  if (!small && !solid) stroke(grid.back, ink.accent, 0.07, 1)
   stroke(grid.front, ink.accent, small ? 0.2 : 0.28, small ? 0.6 : 1)
   stroke(coast.front, ink.accent, 0.3, small ? 3 : 5)
   stroke(coast.front, ink.coast, 1, small ? 1 : 1.5)

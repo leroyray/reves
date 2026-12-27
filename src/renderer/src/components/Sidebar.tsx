@@ -61,6 +61,13 @@ function getParentDir(p: string): string {
   return idx <= 0 ? p : p.slice(0, idx)
 }
 
+const DRAG_TYPE = 'application/x-reves-path'
+
+/** Whether a path is a folder itself or anything in it */
+function isInside(path: string, folder: string): boolean {
+  return `${normalizePath(path)}/`.toLowerCase().startsWith(`${normalizePath(folder)}/`.toLowerCase())
+}
+
 interface MenuState {
   x: number
   y: number
@@ -106,6 +113,8 @@ export function Sidebar(): JSX.Element {
   const [pinnedOpen, setPinnedOpen] = useState(true)
   const [recentsOpen, setRecentsOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<MenuState | null>(null)
+  const [draggedPath, setDraggedPath] = useState<string | null>(null)
+  /** The folder a drop would go to */
   const [dragOverPath, setDragOverPath] = useState<string | null>(null)
 
   const wsRef = useRef<HTMLDivElement>(null)
@@ -291,13 +300,57 @@ export function Sidebar(): JSX.Element {
     setSortMenuOpen(false)
   }
 
-  const handleDropOnFolder = async (e: React.DragEvent, targetDir: string): Promise<void> => {
-    e.preventDefault()
-    e.stopPropagation()
+  const endDrag = (): void => {
+    setDraggedPath(null)
     setDragOverPath(null)
-    const sourcePath = e.dataTransfer.getData('application/x-reves-path')
-    if (!sourcePath || isSamePath(sourcePath, targetDir)) return
-    await moveEntry(sourcePath, targetDir)
+  }
+
+  const startDrag = (e: React.DragEvent, node: FileNode, label: string): void => {
+    e.dataTransfer.setData(DRAG_TYPE, node.path)
+    e.dataTransfer.setData('text/plain', node.path)
+    e.dataTransfer.effectAllowed = 'move'
+    // A small label follows the pointer, so the folders below stay readable
+    const chip = document.createElement('div')
+    chip.className = 'reves-drag-chip'
+    chip.textContent = label
+    document.body.append(chip)
+    e.dataTransfer.setDragImage(chip, -12, -4)
+    setTimeout(() => {
+      chip.remove()
+      // Changing the row while the drag starts can cancel it
+      setDraggedPath(node.path)
+    })
+  }
+
+  /** The folder under the pointer. A file stands for the folder it is in. */
+  const folderAt = (e: React.DragEvent): string | null =>
+    (e.target as Element).closest<HTMLElement>('[data-dir]')?.dataset.dir ?? activeWorkspace?.path ?? null
+
+  const canMoveTo = (source: string, dir: string): boolean =>
+    !isSamePath(getParentDir(source), dir) && !isInside(dir, source)
+
+  // One handler for the whole list. With one on each row as well, they fought over the highlight.
+  const handleDragOver = (e: React.DragEvent): void => {
+    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+    e.preventDefault()
+    const dir = folderAt(e)
+    const isAllowed = dir !== null && draggedPath !== null && canMoveTo(draggedPath, dir)
+    e.dataTransfer.dropEffect = isAllowed ? 'move' : 'none'
+    setDragOverPath(isAllowed ? dir : null)
+  }
+
+  const handleDragLeave = (e: React.DragEvent): void => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+    setDragOverPath(null)
+  }
+
+  const handleDrop = (e: React.DragEvent): void => {
+    const source = e.dataTransfer.getData(DRAG_TYPE)
+    const dir = folderAt(e)
+    endDrag()
+    if (!source) return
+    e.preventDefault()
+    if (dir && canMoveTo(source, dir)) void moveEntry(source, dir)
   }
 
   const renderTreeNodes = (nodes: FileNode[], depth = 0): JSX.Element[] => {
@@ -306,33 +359,27 @@ export function Sidebar(): JSX.Element {
         node.isDirectory && metadata.expandedFolders.some((p) => isSamePath(p, node.path))
       const isSelected = selectedPath !== null && isSamePath(selectedPath, node.path)
       const isDragOver = dragOverPath !== null && isSamePath(dragOverPath, node.path)
+      const isDragged = draggedPath !== null && isSamePath(draggedPath, node.path)
+      const displayName = getDisplayName(
+        node.name,
+        node.isDirectory,
+        settings.showFileExtensions,
+        settings.hideMarkdownExtension
+      )
       const isPinned = metadata.pinnedPaths.some((p) => isSamePath(p, node.path))
       const isFav = !node.isDirectory && metadata.favoritePaths.some((p) => isSamePath(p, node.path))
       const children = isExpanded ? sortWithPins(dirCache[node.path] ?? []) : []
 
       return (
-        <div key={node.path}>
+        <div
+          key={node.path}
+          data-dir={node.isDirectory ? node.path : undefined}
+          className={isDragOver ? 'rounded-[4px] bg-accent-soft' : undefined}
+        >
           <div
             draggable
-            onDragStart={(e) => {
-              e.dataTransfer.setData('application/x-reves-path', node.path)
-              e.dataTransfer.setData('text/plain', node.path)
-              e.dataTransfer.effectAllowed = 'move'
-            }}
-            onDragOver={(e) => {
-              if (!node.isDirectory) return
-              if (e.dataTransfer.types.includes('application/x-reves-path')) {
-                e.preventDefault()
-                e.dataTransfer.dropEffect = 'move'
-                if (dragOverPath !== node.path) setDragOverPath(node.path)
-              }
-            }}
-            onDragLeave={() => {
-              if (dragOverPath === node.path) setDragOverPath(null)
-            }}
-            onDrop={(e) => {
-              if (node.isDirectory) handleDropOnFolder(e, node.path)
-            }}
+            onDragStart={(e) => startDrag(e, node, displayName)}
+            onDragEnd={endDrag}
             onClick={() => {
               setSelectedPath(node.path)
               if (node.isDirectory) {
@@ -344,12 +391,14 @@ export function Sidebar(): JSX.Element {
             onContextMenu={(e) => openEntryMenu(e, node)}
             style={{ paddingLeft: `${8 + depth * 14}px` }}
             className={`group flex items-center gap-1.5 pr-2 py-[4px] mx-1 rounded-[4px] cursor-pointer text-[12.5px] transition-colors ${
-              isDragOver
-                ? 'bg-accent-soft ring-1 ring-accent text-fg-primary'
-                : isSelected
-                  ? 'bg-bg-active text-fg-primary'
-                  : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
-            }`}
+              isSelected
+                ? 'bg-bg-active text-fg-primary'
+                : isDragOver
+                  ? 'text-fg-primary'
+                  : draggedPath
+                    ? 'text-fg-secondary'
+                    : 'text-fg-secondary hover:bg-bg-hover hover:text-fg-primary'
+            } ${isDragged ? 'opacity-40' : ''}`}
           >
             {node.isDirectory ? (
               <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0 text-fg-subtle">
@@ -374,12 +423,7 @@ export function Sidebar(): JSX.Element {
             )}
 
             <span className="truncate flex-1">
-              {getDisplayName(
-                node.name,
-                node.isDirectory,
-                settings.showFileExtensions,
-                settings.hideMarkdownExtension
-              )}
+              {displayName}
             </span>
 
             {isFav && <Star className="w-2.5 h-2.5 shrink-0 text-[#d49a47] fill-[#d49a47] opacity-80" />}
@@ -609,19 +653,9 @@ export function Sidebar(): JSX.Element {
           <div
             className="flex-1 overflow-y-auto pb-2"
             onContextMenu={openRootMenu}
-            onDragOver={(e) => {
-              if (e.dataTransfer.types.includes('application/x-reves-path')) {
-                e.preventDefault()
-                e.dataTransfer.dropEffect = 'move'
-                if (dragOverPath !== activeWorkspace.path) {
-                  setDragOverPath(activeWorkspace.path)
-                }
-              }
-            }}
-            onDragLeave={(e) => {
-              if (e.currentTarget === e.target) setDragOverPath(null)
-            }}
-            onDrop={(e) => handleDropOnFolder(e, activeWorkspace.path)}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
           >
             {searchQuery.trim() ? (
               <div className="px-1">
@@ -740,7 +774,7 @@ export function Sidebar(): JSX.Element {
                 <div
                   className={`min-h-[120px] rounded-[4px] transition-colors ${
                     dragOverPath && isSamePath(dragOverPath, activeWorkspace.path)
-                      ? 'bg-accent-soft/40'
+                      ? 'bg-accent-soft'
                       : ''
                   }`}
                 >
