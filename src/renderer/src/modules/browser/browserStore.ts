@@ -1,6 +1,6 @@
 import type { WebviewTag } from 'electron'
 import { create } from 'zustand'
-import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, typedAddress, type BrowserData, type WebKey, type WebPage } from '@shared/browser'
+import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, typedAddress, type BrowserData, type SiteQuestion, type WebKey, type WebPage } from '@shared/browser'
 import type { TabItem } from '@shared/types'
 import { isSamePath, normalizePath } from '@shared/utils'
 import { getDefaultNoteDir, useAppStore } from '@/store/useAppStore'
@@ -42,7 +42,9 @@ export const useBrowser = create<Browser>((set, get) => ({
     })),
   visit: ({ title, url }) => {
     if (!get().keepHistory || !isWebUrl(url) || url.length > 8000) return
-    const history = get().history.filter((h) => h.url !== url)
+    // Once a day, so that the history shows on which days a page was seen
+    const day = new Date().toDateString()
+    const history = get().history.filter((h) => h.url !== url || new Date(h.at).toDateString() !== day)
     set({ history: [{ title: title.slice(0, 1000), url, at: Date.now() }, ...history].slice(0, MAX_HISTORY) })
   }
 }))
@@ -76,8 +78,12 @@ export interface PageState {
   /** The last page that was not Google's own sign-in */
   site: string | null
   found: { at: number; total: number } | null
+  /** The website is asking for the camera or microphone */
+  ask: SiteQuestion | null
+  /** The page that was open before going to the homepage */
+  left: string | null
 }
-const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null }
+const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null, ask: null, left: null }
 
 export interface Place {
   x: number
@@ -137,6 +143,14 @@ export function goTo(tabId: string, url: string): void {
   else open.view.src = url
 }
 
+/** Shows the homepage in this tab. Previous page goes back to where it was. */
+export function goHome(tabId: string): void {
+  const url = tabWith(tabId)?.url
+  if (!url) return
+  setPage(tabId, { ...NEW_PAGE, left: url })
+  useAppStore.getState().updateWebTab(tabId, { url: '', title: 'New page' })
+}
+
 export function reload(tabId: string): void {
   setPage(tabId, { error: null })
   const url = tabWith(tabId)?.url
@@ -169,6 +183,13 @@ export function activeWebTab(): string | null {
   const tab = pane?.tabs.find((t) => t.id === pane.activeTabId)
   return tab?.kind === 'web' ? tab.id : null
 }
+
+/* ---- Downloads or history beside the page ---- */
+
+type Side = 'downloads' | 'history' | null
+const sideStore = create<{ side: Side }>(() => ({ side: null }))
+export const useSide = (): Side => sideStore((s) => s.side)
+export const showSide = (side: Side): void => sideStore.setState({ side })
 
 /* ---- Notes beside the page ---- */
 
@@ -273,6 +294,7 @@ export function pageKey(tabId: string, { key, ctrl, alt, shift }: WebKey, fromPa
   if (ctrl && !alt) {
     if (name === 't') useAppStore.getState().openWeb('')
     else if (name === 'l') focusAddress(tabId)
+    else if (name === 'h') showSide(sideStore.getState().side === 'history' ? null : 'history')
     else if (name === 'r') reload(tabId)
     else if (name === 'f') window.dispatchEvent(new CustomEvent('reves-find-in-page', { detail: tabId }))
     else return false

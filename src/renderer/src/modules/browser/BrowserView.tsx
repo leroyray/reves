@@ -1,20 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Compass, ExternalLink, Globe2, Info, Pencil, RotateCw, Star, Trash2, X } from 'lucide-react'
-import type { WebPage } from '@shared/browser'
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, House, Info, RotateCw, Star, X } from 'lucide-react'
 import type { TabItem } from '@shared/types'
-import { ContextMenu } from '@/components/ContextMenu'
-import { rememberWebTab, useAppStore } from '@/store/useAppStore'
+import { rememberWebTab } from '@/store/useAppStore'
 import { AddressBar } from './AddressBar'
-import { DownloadsButton, DownloadsPanel, useDownloads } from './DownloadsPanel'
+import { Bookmarks } from './Bookmarks'
+import { DownloadsButton, DownloadsPanel } from './DownloadsPanel'
+import { HistoryButton, HistoryPanel } from './HistoryPanel'
 import { NotesPanel } from './NotesPanel'
-import { activeWebTab, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, viewOf } from './browserStore'
+import { AskBanner, SiteButton } from './SiteAccess'
+import { StartPage } from './StartPage'
+import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
 import './browser.css'
 
 /** One web tab: its bars, the page, and a note beside it. The page itself is drawn by WebLayer. */
 export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
   const notesOpen = useBrowser((s) => s.notesOpen)
-  const downloadsOpen = useDownloads((s) => s.open)
+  const side = useSide()
   const tabId = tab.id
 
   useEffect(() => rememberWebTab(tabId), [tabId])
@@ -38,7 +40,7 @@ export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
         <Panel id="page" order={1} minSize={30}>
           <PageArea tab={tab} />
         </Panel>
-        {(notesOpen || downloadsOpen) && (
+        {(notesOpen || side) && (
           <>
             <PanelResizeHandle className="w-[3px] bg-border-subtle hover:bg-accent cursor-col-resize" />
             <Panel id="notes" order={2} defaultSize={38} minSize={20}>
@@ -49,10 +51,10 @@ export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
                     <NotesPanel tabId={tabId} />
                   </Panel>
                 )}
-                {notesOpen && downloadsOpen && <PanelResizeHandle className="h-[3px] bg-border-subtle hover:bg-accent cursor-row-resize" />}
-                {downloadsOpen && (
+                {notesOpen && side && <PanelResizeHandle className="h-[3px] bg-border-subtle hover:bg-accent cursor-row-resize" />}
+                {side && (
                   <Panel id="downloads" order={2} defaultSize={notesOpen ? 40 : 100} minSize={15}>
-                    <DownloadsPanel />
+                    {side === 'downloads' ? <DownloadsPanel /> : <HistoryPanel tabId={tabId} />}
                   </Panel>
                 )}
               </PanelGroup>
@@ -66,12 +68,12 @@ export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
 
 function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
   const url = tab.url ?? ''
-  const { canBack, canForward, loading, site } = usePage(tab.id)
+  const { canBack, canForward, loading, site, left } = usePage(tab.id)
   const saved = useBrowser((s) => s.bookmarks.some((b) => b.url === url))
   const star = saved ? 'Remove bookmark' : 'Bookmark this page'
   return (
     <div className="web-bar">
-      <button type="button" aria-label="Previous page" title="Previous page" disabled={!canBack} onClick={() => viewOf(tab.id)?.goBack()}>
+      <button type="button" aria-label="Previous page" title="Previous page" disabled={url ? !canBack : !left} onClick={() => (url ? viewOf(tab.id)?.goBack() : left && goTo(tab.id, left))}>
         <ArrowLeft />
       </button>
       <button type="button" aria-label="Next page" title="Next page" disabled={!canForward} onClick={() => viewOf(tab.id)?.goForward()}>
@@ -86,7 +88,11 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
           <RotateCw />
         </button>
       )}
+      <button type="button" aria-label="Homepage" title="Homepage" disabled={!url} onClick={() => goHome(tab.id)}>
+        <House />
+      </button>
       <AddressBar tabId={tab.id} url={url} />
+      <SiteButton url={url} />
       <button type="button" aria-label={star} title={star} aria-pressed={saved} disabled={!url} onClick={() => useBrowser.getState().toggleBookmark({ title: tab.title, url })}>
         <Star />
       </button>
@@ -100,52 +106,10 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       >
         <ExternalLink />
       </button>
+      <HistoryButton />
       <DownloadsButton />
       {loading && url && <i className="web-loading" />}
     </div>
-  )
-}
-
-function Bookmarks({ tabId }: { tabId: string }): JSX.Element | null {
-  const bookmarks = useBrowser((s) => s.bookmarks)
-  const [menu, setMenu] = useState<{ x: number; y: number; page: WebPage } | null>(null)
-  if (bookmarks.length === 0) return null
-  const rename = async (page: WebPage): Promise<void> => {
-    const title = await useAppStore.getState().prompt({ title: 'Rename bookmark', initialValue: page.title, confirmLabel: 'Rename' })
-    if (!title?.trim()) return
-    useBrowser.setState((s) => ({ bookmarks: s.bookmarks.map((b) => (b.url === page.url ? { ...b, title: title.trim() } : b)) }))
-  }
-  return (
-    <nav className="web-bookmarks" aria-label="Bookmarks">
-      {bookmarks.map((page) => (
-        <button
-          key={page.url}
-          type="button"
-          title={`${page.title}\n${page.url}`}
-          onClick={() => goTo(tabId, page.url)}
-          onAuxClick={(e) => e.button === 1 && useAppStore.getState().openWeb(page.url)}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            setMenu({ x: e.clientX, y: e.clientY, page })
-          }}
-        >
-          <Globe2 />
-          <span>{page.title}</span>
-        </button>
-      ))}
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          onClose={() => setMenu(null)}
-          items={[
-            { label: 'Open in new tab', icon: <Compass className="w-3.5 h-3.5" />, onClick: () => useAppStore.getState().openWeb(menu.page.url) },
-            { label: 'Rename', icon: <Pencil className="w-3.5 h-3.5" />, onClick: () => void rename(menu.page) },
-            { label: 'Remove', danger: true, icon: <Trash2 className="w-3.5 h-3.5" />, onClick: () => useBrowser.getState().toggleBookmark(menu.page) }
-          ]}
-        />
-      )}
-    </nav>
   )
 }
 
@@ -190,6 +154,7 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
           <button type="button" className="hm-btn" onClick={() => setStay(true)}>Stay here</button>
         </div>
       )}
+      <AskBanner tabId={tab.id} />
       <FindBar tabId={tab.id} />
       <div ref={ref} className="web-slot">
         {!url ? (
@@ -208,36 +173,6 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
           )
         )}
       </div>
-    </div>
-  )
-}
-
-function StartPage({ tabId }: { tabId: string }): JSX.Element {
-  const bookmarks = useBrowser((s) => s.bookmarks)
-  const history = useBrowser((s) => s.history)
-  const list = (title: string, pages: WebPage[]): JSX.Element | null =>
-    pages.length === 0 ? null : (
-      <section>
-        <h2>{title}</h2>
-        {pages.map((p) => (
-          <button key={p.url} type="button" title={p.url} onClick={() => goTo(tabId, p.url)}>
-            <Globe2 />
-            <span>{p.title || p.url}</span>
-            <small>{hostOf(p.url)}</small>
-          </button>
-        ))}
-      </section>
-    )
-  return (
-    <div className="web-start">
-      {bookmarks.length + history.length === 0 && (
-        <div className="web-blank">
-          <Compass />
-          <p>Type an address or search above. The star keeps a page as a bookmark.</p>
-        </div>
-      )}
-      {list('Bookmarks', bookmarks)}
-      {list('Recent pages', history.slice(0, 12))}
     </div>
   )
 }

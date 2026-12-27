@@ -5,12 +5,14 @@ import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/channels'
 import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type Download, type SearchEngine, type WebEvent } from '@shared/browser'
 import type { AppSettings } from '@shared/types'
+import { loadSites, mayUse, requestSenses } from './sitePermissions'
 
 /* ---- Saved bookmarks, history and choices ---- */
 
 const page = { title: z.string().max(1000), url: z.string().max(8000).refine(isWebUrl) }
 const dataSchema = z.object({
-  bookmarks: z.array(z.object(page)).max(5000),
+  bookmarks: z.array(z.object({ ...page, folder: z.string().max(100).optional() })).max(5000),
+  folders: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(200) })).max(500),
   history: z.array(z.object({ ...page, at: z.number() })).max(MAX_HISTORY),
   engine: z.enum(Object.keys(SEARCH_ENGINES) as [SearchEngine, ...SearchEngine[]]),
   keepHistory: z.boolean(),
@@ -31,7 +33,10 @@ export async function loadBrowser(): Promise<{ data: BrowserData; damaged: boole
     throw err
   }
   try {
-    return { data: dataSchema.parse({ ...EMPTY_BROWSER, ...JSON.parse(raw) }), damaged: false }
+    const saved = JSON.parse(raw)
+    // From before Google became the default: DuckDuckGo was, so it moves along. Any other choice stays.
+    if (!saved.folders && saved.engine === 'duckduckgo') saved.engine = EMPTY_BROWSER.engine
+    return { data: dataSchema.parse({ ...EMPTY_BROWSER, ...saved }), damaged: false }
   } catch {
     await fs.rename(file(), `${file()}.damaged-${Date.now()}`)
     return { data: EMPTY_BROWSER, damaged: true }
@@ -163,15 +168,22 @@ export async function selectedText(id: number): Promise<string> {
 }
 
 const ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock'])
-const ASKED: Record<string, string> = { media: 'your camera or microphone', geolocation: 'your location', notifications: 'to send notifications' }
-const APP_KEYS = /^(Ctrl\+([1-9]|,|[LTWRF])|Alt\+Arrow(Left|Right)|F5)$/
+const ASKED: Record<string, string> = { geolocation: 'your location', notifications: 'to send notifications' }
+const APP_KEYS = /^(Ctrl\+([1-9]|,|[LTWRFH])|Alt\+Arrow(Left|Right)|F5)$/
 
 /** What websites may do. Set once, before the window opens. */
 export function setUpWebSession(settings: AppSettings, tell: (event: WebEvent) => void): void {
   const web = session.fromPartition(WEB_PARTITION)
   const told = new Set<string>()
-  web.setPermissionCheckHandler((_contents, permission) => ALLOWED.has(permission))
-  web.setPermissionRequestHandler((_contents, permission, done, details) => {
+  void loadSites()
+  web.setPermissionCheckHandler((_contents, permission, origin, details) =>
+    permission === 'media' ? mayUse(origin, details) : ALLOWED.has(permission)
+  )
+  web.setPermissionRequestHandler((contents, permission, done, details) => {
+    if (permission === 'media') {
+      requestSenses(contents, details as Electron.MediaAccessPermissionRequest, tell, done)
+      return
+    }
     done(ALLOWED.has(permission))
     const what = ASKED[permission]
     const host = URL.canParse(details.requestingUrl) ? new URL(details.requestingUrl).host : ''

@@ -4,10 +4,10 @@ import { CircleAlert, Download as DownloadIcon, File as FileIcon, FolderOpen, X 
 import type { Download } from '@shared/browser'
 import { formatFileSize } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
-import { hostOf } from './browserStore'
+import { hostOf, showSide, useSide } from './browserStore'
 
 /** Downloads since Rêves was opened, the newest first. They are not kept after that. */
-export const useDownloads = create<{ items: Download[]; open: boolean }>(() => ({ items: [], open: false }))
+export const useDownloads = create<{ items: Download[] }>(() => ({ items: [] }))
 
 export function receiveDownload(item: Download): void {
   useDownloads.setState(({ items }) => ({
@@ -27,17 +27,18 @@ async function act(id: number, action: 'show' | 'cancel' | 'remove' | 'drag'): P
 }
 
 export function DownloadsButton(): JSX.Element {
-  const { items, open } = useDownloads()
+  const items = useDownloads((s) => s.items)
+  const open = useSide() === 'downloads'
   const running = items.filter((d) => d.state === 'progressing').length
   const label = running > 0 ? `Downloads, ${running} in progress` : 'Downloads'
   return (
     <button
       type="button"
-      className="web-downloads-button"
+      className="web-side-button web-downloads-button"
       aria-label={label}
       title={label}
       aria-pressed={open}
-      onClick={() => useDownloads.setState({ open: !open })}
+      onClick={() => showSide(open ? null : 'downloads')}
     >
       <DownloadIcon />
       {items.length > 0 && <small data-running={running > 0}>{items.length}</small>}
@@ -60,7 +61,7 @@ export function DownloadsPanel(): JSX.Element {
             Clear list
           </button>
         )}
-        <button type="button" aria-label="Close downloads" title="Close downloads" onClick={() => useDownloads.setState({ open: false })}>
+        <button type="button" aria-label="Close downloads" title="Close downloads" onClick={() => showSide(null)}>
           <X />
         </button>
       </header>

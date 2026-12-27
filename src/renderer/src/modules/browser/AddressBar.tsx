@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Clock, FilePlus2, FileText, Globe2, Info, Lock, NotebookPen, Search, Star } from 'lucide-react'
 import { SEARCH_ENGINES, typedAddress } from '@shared/browser'
 import { goTo, hostOf, searchUrl, showNote, newNote, useBrowser, viewOf } from './browserStore'
@@ -20,11 +20,6 @@ export function AddressBar({ tabId, url }: { tabId: string; url: string }): JSX.
   const { bookmarks, history, engine, notesOpen } = useBrowser()
   const { find } = useNotes()
 
-  // A new page starts in the address bar
-  useEffect(() => {
-    if (!url) input.current?.focus()
-  }, [url, tabId])
-
   const words = typed?.trim() ?? ''
   const visit = (to: string) => (): void => goTo(tabId, to)
   const choices: Choice[] = []
@@ -44,7 +39,9 @@ export function AddressBar({ tabId, url }: { tabId: string; url: string }): JSX.
     const fits = (p: { title: string; url: string }): boolean => parts.every((w) => `${p.title} ${p.url}`.toLowerCase().includes(w))
     const kept = bookmarks.filter(fits).slice(0, 4)
     for (const b of kept) choices.push({ id: `b${b.url}`, icon: <Star />, text: b.title, hint: hostOf(b.url), run: visit(b.url) })
-    for (const h of history.filter((h) => fits(h) && !kept.some((b) => b.url === h.url)).slice(0, 4)) {
+    // The same page can be in the history once a day
+    const seen = new Map(history.filter((h) => fits(h) && !kept.some((b) => b.url === h.url)).map((h) => [h.url, h]))
+    for (const h of [...seen.values()].slice(0, 4)) {
       choices.push({ id: `h${h.url}`, icon: <Clock />, text: h.title || h.url, hint: hostOf(h.url), run: visit(h.url) })
     }
   }

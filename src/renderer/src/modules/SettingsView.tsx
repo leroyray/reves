@@ -22,6 +22,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, formatDate } from '@/utils/templateText'
 import { SEARCH_ENGINES, type SearchEngine } from '@shared/browser'
 import { useBrowser } from './browser/browserStore'
+import { loadSites, useSites } from './browser/SiteAccess'
 import { HotkeySettings } from './HotkeySettings'
 
 type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'atlas' | 'browser' | 'hotkeys' | 'snippets' | 'about'
@@ -68,6 +69,7 @@ export function SettingsView(): JSX.Element {
   const confirm = useAppStore((s) => s.confirm)
   const notify = useAppStore((s) => s.notify)
   const browser = useBrowser()
+  const siteCount = Object.keys(useSites((s) => s.sites)).length
 
   const signOutEverywhere = async (): Promise<void> => {
     const sure = await confirm({
@@ -724,7 +726,7 @@ export function SettingsView(): JSX.Element {
             <>
               <Header title="Browser" description="Websites you open in Rêves. They cannot see your files or notes." />
 
-              <SettingRow label="Search Engine" description="Used when you type words instead of an address.">
+              <SettingRow label="Search Engine" description="Used by the homepage and the address bar when you type words.">
                 <select
                   aria-label="Search engine"
                   value={browser.engine}
@@ -758,6 +760,20 @@ export function SettingsView(): JSX.Element {
                   className="px-2.5 py-1.5 rounded border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover disabled:opacity-40 transition-colors"
                 >
                   Clear
+                </button>
+              </SettingRow>
+
+              <SettingRow
+                label="Camera and Microphone"
+                description={`Websites ask before they use them. ${siteCount === 1 ? 'Your answer for 1 website is' : `Your answers for ${siteCount} websites are`} remembered.`}
+              >
+                <button
+                  type="button"
+                  disabled={siteCount === 0}
+                  onClick={() => void window.reves.browser.forgetSites().then(loadSites)}
+                  className="px-2.5 py-1.5 rounded border border-border-default text-xs text-fg-secondary hover:text-fg-primary hover:bg-bg-hover disabled:opacity-40 transition-colors"
+                >
+                  Ask again
                 </button>
               </SettingRow>
 

@@ -17,6 +17,7 @@ import { DashboardService, getDeviceLocation } from '../services/dashboardServic
 import { getAtlas, saveAtlasKeys } from '../services/atlasService'
 import { loadRadio, saveRadio } from '../services/radioService'
 import { actOnDownload, listDownloads, loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
+import { answerSite, forgetSites, listSites, setSite } from '../services/sitePermissions'
 
 const SettingsPatchSchema = z
   .object({
@@ -473,6 +474,14 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.BROWSER_LOAD, async () => wrap(loadBrowser))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SAVE, async (_e, data: unknown) => wrap(async () => saveBrowser(data)))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SIGN_OUT, async () => wrap(signOutEverywhere))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SITES, async () => wrap(async () => listSites()))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SITES_FORGET, async () => wrap(forgetSites))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_SITE_SET, async (_e, origin: unknown, senses: unknown, to: unknown) =>
+    wrap(async () => setSite(z.string().max(300).parse(origin), z.array(z.enum(['camera', 'microphone'])).max(2).parse(senses), z.enum(['allow', 'block']).nullable().parse(to)))
+  )
+  ipcMain.handle(IPC_CHANNELS.BROWSER_ANSWER, async (_e, id: unknown, to: unknown) =>
+    wrap(async () => answerSite(z.number().int().parse(id), z.enum(['allow', 'block']).nullable().parse(to)))
+  )
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOADS, async () => wrap(listDownloads))
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, async (e, id: unknown, action: unknown) =>
     wrap(async () => actOnDownload(z.number().int().parse(id), z.enum(['show', 'cancel', 'remove', 'drag']).parse(action), e.sender))

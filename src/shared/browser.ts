@@ -6,9 +6,19 @@ export interface WebPage {
   url: string
 }
 
+export interface Bookmark extends WebPage {
+  /** The folder it is in. Without one it sits on the bar itself. */
+  folder?: string
+}
+export interface BookmarkFolder {
+  id: string
+  name: string
+}
+
 /** Saved for the whole app, not per workspace */
 export interface BrowserData {
-  bookmarks: WebPage[]
+  bookmarks: Bookmark[]
+  folders: BookmarkFolder[]
   history: Array<WebPage & { at: number }>
   engine: SearchEngine
   keepHistory: boolean
@@ -30,8 +40,9 @@ export type SearchEngine = keyof typeof SEARCH_ENGINES
 
 export const EMPTY_BROWSER: BrowserData = {
   bookmarks: [],
+  folders: [],
   history: [],
-  engine: 'duckduckgo',
+  engine: 'google',
   keepHistory: true,
   openLinks: false,
   notesOpen: false,
@@ -64,11 +75,22 @@ export interface Download {
   icon: string | null
 }
 
+/** What a website can ask to use */
+export type Sense = 'camera' | 'microphone'
+/** By website, such as https://meet.example.com */
+export type SiteChoices = Record<string, Partial<Record<Sense, 'allow' | 'block'>>>
+export interface SiteQuestion {
+  id: number
+  site: string
+  senses: Sense[]
+}
+
 /** What happens in a page and concerns the app. `from` is the page's web contents id. */
 export type WebEvent =
   | { type: 'open'; from: number; url: string; background: boolean }
   | { type: 'quote'; from: number; text: string; newNote: boolean }
   | { type: 'key'; from: number; key: WebKey }
+  | { type: 'ask'; from: number; ask: SiteQuestion | null }
   | { type: 'download'; item: Download }
   | { type: 'download-gone'; id: number }
   | { type: 'notice'; text: string; tone: 'info' | 'success' | 'error' }

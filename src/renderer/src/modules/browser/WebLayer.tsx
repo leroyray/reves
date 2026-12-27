@@ -4,6 +4,7 @@ import { isWebUrl, WEB_PARTITION, type WebKey } from '@shared/browser'
 import { useAppStore } from '@/store/useAppStore'
 import { findTabLocation, getAllLeafPanes } from '@/utils/layoutTree'
 import { loadDownloads, receiveDownload, useDownloads } from './DownloadsPanel'
+import { loadSites } from './SiteAccess'
 import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, views } from './browserStore'
 
 /**
@@ -18,6 +19,7 @@ export function WebLayer(): JSX.Element {
   useEffect(() => {
     void useBrowser.getState().load()
     void loadDownloads()
+    void loadSites()
     return window.reves.browser?.onEvent((event) => {
       const app = useAppStore.getState()
       if (event.type === 'notice') {
@@ -33,7 +35,14 @@ export function WebLayer(): JSX.Element {
         return
       }
       const tabId = tabOf(event.from)
-      if (!tabId) return
+      if (!tabId) {
+        if (event.type === 'ask' && event.ask) void window.reves.browser.answer(event.ask.id, null)
+        return
+      }
+      if (event.type === 'ask') {
+        setPage(tabId, { ask: event.ask })
+        return
+      }
       if (event.type === 'open') {
         const id = app.openWeb(event.url, { near: tabId, background: event.background })
         if (event.background) startPage(id)

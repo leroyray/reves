@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AtlasAnswer, AtlasAnswers, AtlasKeys, AtlasRequest } from '@shared/atlas'
 import type { RadioData } from '@shared/radio'
-import type { BrowserData, Download, WebEvent } from '@shared/browser'
+import type { BrowserData, Download, Sense, SiteChoices, WebEvent } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { SongNote } from '@shared/music'
 import type {
@@ -158,6 +158,12 @@ export interface RevesAPI {
     signOut: () => Promise<OperationResult<void>>
     /** The text selected in a web page */
     selection: (webContentsId: number) => Promise<OperationResult<string>>
+    /** Which websites may use the camera and microphone */
+    sites: () => Promise<OperationResult<SiteChoices>>
+    setSite: (origin: string, senses: Sense[], to: 'allow' | 'block' | null) => Promise<OperationResult<void>>
+    forgetSites: () => Promise<OperationResult<void>>
+    /** Answers a website that asked. `null` refuses once. */
+    answer: (id: number, to: 'allow' | 'block' | null) => Promise<OperationResult<void>>
     downloads: () => Promise<OperationResult<Download[]>>
     /** Dragging starts a drag that every program accepts */
     download: (id: number, action: 'show' | 'cancel' | 'remove' | 'drag') => Promise<OperationResult<void>>
@@ -293,6 +299,10 @@ const api: RevesAPI = {
     load: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_LOAD),
     save: (data) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SAVE, data),
     signOut: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SIGN_OUT),
+    sites: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITES),
+    setSite: (origin, senses, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITE_SET, origin, senses, to),
+    forgetSites: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITES_FORGET),
+    answer: (id, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ANSWER, id, to),
     downloads: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOADS),
     download: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, id, action),
     selection: (id) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SELECTION, id),
