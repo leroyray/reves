@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { isWebUrl, WEB_PARTITION, type WebKey } from '@shared/browser'
 import { useAppStore } from '@/store/useAppStore'
 import { findTabLocation, getAllLeafPanes } from '@/utils/layoutTree'
+import { loadDownloads, receiveDownload, useDownloads } from './DownloadsPanel'
 import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, views } from './browserStore'
 
 /**
@@ -16,10 +17,19 @@ export function WebLayer(): JSX.Element {
 
   useEffect(() => {
     void useBrowser.getState().load()
+    void loadDownloads()
     return window.reves.browser?.onEvent((event) => {
       const app = useAppStore.getState()
       if (event.type === 'notice') {
         app.notify(event.text, event.tone)
+        return
+      }
+      if (event.type === 'download') {
+        receiveDownload(event.item)
+        return
+      }
+      if (event.type === 'download-gone') {
+        useDownloads.setState(({ items }) => ({ items: items.filter((d) => d.id !== event.id) }))
         return
       }
       const tabId = tabOf(event.from)

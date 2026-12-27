@@ -31,6 +31,7 @@ import {
   normalizePath,
   sortFileNodes
 } from '@shared/utils'
+import { FILE_DRAG } from '@/modules/editor/imageDrag'
 import { useAppStore } from '@/store/useAppStore'
 import { SoundPlayer } from '@/modules/radio/SidebarRadio'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
@@ -61,7 +62,6 @@ function getParentDir(p: string): string {
   return idx <= 0 ? p : p.slice(0, idx)
 }
 
-const DRAG_TYPE = 'application/x-reves-path'
 
 /** Whether a path is a folder itself or anything in it */
 function isInside(path: string, folder: string): boolean {
@@ -306,9 +306,10 @@ export function Sidebar(): JSX.Element {
   }
 
   const startDrag = (e: React.DragEvent, node: FileNode, label: string): void => {
-    e.dataTransfer.setData(DRAG_TYPE, node.path)
+    e.dataTransfer.setData(FILE_DRAG, node.path)
     e.dataTransfer.setData('text/plain', node.path)
-    e.dataTransfer.effectAllowed = 'move'
+    // A property of a note takes a link to it
+    e.dataTransfer.effectAllowed = 'copyMove'
     // A small label follows the pointer, so the folders below stay readable
     const chip = document.createElement('div')
     chip.className = 'reves-drag-chip'
@@ -331,9 +332,15 @@ export function Sidebar(): JSX.Element {
 
   // One handler for the whole list. With one on each row as well, they fought over the highlight.
   const handleDragOver = (e: React.DragEvent): void => {
-    if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+    const isFromOutside = !draggedPath && e.dataTransfer.types.includes('Files')
+    if (!isFromOutside && !e.dataTransfer.types.includes(FILE_DRAG)) return
     e.preventDefault()
     const dir = folderAt(e)
+    if (isFromOutside) {
+      e.dataTransfer.dropEffect = dir ? 'copy' : 'none'
+      setDragOverPath(dir)
+      return
+    }
     const isAllowed = dir !== null && draggedPath !== null && canMoveTo(draggedPath, dir)
     e.dataTransfer.dropEffect = isAllowed ? 'move' : 'none'
     setDragOverPath(isAllowed ? dir : null)
@@ -344,10 +351,30 @@ export function Sidebar(): JSX.Element {
     setDragOverPath(null)
   }
 
+  /** Files from Windows, or from the browser's downloads */
+  const importInto = async (dir: string, files: File[]): Promise<void> => {
+    const { notify, refreshDirectory } = useAppStore.getState()
+    const res = await window.reves.fs.importFiles(dir, files)
+    await refreshDirectory(dir)
+    if (!res.ok || !res.data) {
+      notify(res.error ?? 'The files could not be copied.', 'error')
+      return
+    }
+    const { copied, inside } = res.data
+    if (copied.length > 0) notify(copied.length === 1 ? `Copied "${copied[0].split(/[\\/]/).pop()}"` : `Copied ${copied.length} items`, 'success')
+    for (const path of inside) if (canMoveTo(path, dir)) await moveEntry(path, dir)
+  }
+
   const handleDrop = (e: React.DragEvent): void => {
-    const source = e.dataTransfer.getData(DRAG_TYPE)
+    const source = e.dataTransfer.getData(FILE_DRAG)
     const dir = folderAt(e)
+    // Read now, as the browser empties it afterwards
+    const files = [...e.dataTransfer.files]
     endDrag()
+    if (!source && dir && files.length > 0) {
+      e.preventDefault()
+      void importInto(dir, files)
+    }
     if (!source) return
     e.preventDefault()
     if (dir && canMoveTo(source, dir)) void moveEntry(source, dir)

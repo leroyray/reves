@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { FilteredImage } from '@/theme/FilteredImage'
+import { startImageDrag } from './imageDrag'
 import { hydrateMarkdown, resolveMediaUrl } from './hydrateMarkdown'
 import { renderMarkdown } from './renderMarkdown'
 
@@ -34,6 +35,7 @@ export function NoteBanner({
       title="Click to enlarge"
       onClick={() => onOpenImage(url, source)}
       onError={() => setUrl(null)}
+      onDragStart={(e) => startImageDrag(e.nativeEvent, url)}
       className="reves-banner"
     />
   )

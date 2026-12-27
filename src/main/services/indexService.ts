@@ -696,10 +696,22 @@ export class IndexService {
     workspaceRoot: string,
     noteFilePath: string,
     fileName: string,
-    bytes: Uint8Array
+    /** What is in the file, or where it is on the computer */
+    source: Uint8Array | string,
+    /** Relative to the workspace. Null for a folder beside the note. */
+    folder: string | null
   ): Promise<string> {
     const safeNote = assertPathInsideRoot(noteFilePath, workspaceRoot)
-    const attachmentsDir = path.join(path.dirname(safeNote), 'attachments')
+    if (typeof source === 'string') {
+      if (!(await fs.stat(source)).isFile()) throw new Error('A folder cannot be added to a note.')
+      // Already in the workspace: it only needs a link
+      const inside = path.relative(workspaceRoot, source)
+      if (!inside.startsWith('..') && !path.isAbsolute(inside)) return inside.replace(/\\/g, '/')
+    }
+    const attachmentsDir =
+      folder === null
+        ? path.join(path.dirname(safeNote), 'attachments')
+        : assertPathInsideRoot(path.join(workspaceRoot, folder), workspaceRoot)
     await fs.mkdir(attachmentsDir, { recursive: true })
 
     const parsed = path.parse(fileName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'))
@@ -715,7 +727,8 @@ export class IndexService {
       }
     }
     const safeDest = assertPathInsideRoot(dest, workspaceRoot)
-    await fs.writeFile(safeDest, bytes)
+    if (typeof source === 'string') await fs.copyFile(source, safeDest)
+    else await fs.writeFile(safeDest, source)
     await this.indexFile(safeDest)
     return path.relative(workspaceRoot, safeDest).replace(/\\/g, '/')
   }

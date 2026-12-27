@@ -49,11 +49,28 @@ export interface WebKey {
   shift: boolean
 }
 
+/** A file saved from a website since the app was opened */
+export interface Download {
+  id: number
+  name: string
+  path: string
+  url: string
+  /** `missing` when the file is no longer where it was saved */
+  state: 'progressing' | 'completed' | 'failed' | 'missing'
+  received: number
+  /** 0 when the website does not say */
+  total: number
+  /** The file's own icon in Windows, as a data URL */
+  icon: string | null
+}
+
 /** What happens in a page and concerns the app. `from` is the page's web contents id. */
 export type WebEvent =
   | { type: 'open'; from: number; url: string; background: boolean }
   | { type: 'quote'; from: number; text: string; newNote: boolean }
   | { type: 'key'; from: number; key: WebKey }
+  | { type: 'download'; item: Download }
+  | { type: 'download-gone'; id: number }
   | { type: 'notice'; text: string; tone: 'info' | 'success' | 'error' }
 
 export const isWebUrl = (url: string): boolean => {

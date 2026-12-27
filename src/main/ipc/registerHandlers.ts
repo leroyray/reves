@@ -16,7 +16,7 @@ import { IndexService } from '../services/indexService'
 import { DashboardService, getDeviceLocation } from '../services/dashboardService'
 import { getAtlas, saveAtlasKeys } from '../services/atlasService'
 import { loadRadio, saveRadio } from '../services/radioService'
-import { loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
+import { actOnDownload, listDownloads, loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
 
 const SettingsPatchSchema = z
   .object({
@@ -32,6 +32,7 @@ const SettingsPatchSchema = z
     deleteMode: z.enum(['trash', 'permanent']).optional(),
     defaultWorkspaceId: z.string().nullable().optional(),
     defaultNewNoteFolder: z.string().optional(),
+    attachmentFolder: z.string().max(400).nullable().optional(),
     sidebarOpen: z.boolean().optional(),
     sidebarWidth: z.number().min(180).max(600).optional(),
     sortBy: z.enum(['name', 'modified', 'size', 'type']).optional(),
@@ -41,6 +42,7 @@ const SettingsPatchSchema = z
     confirmOnRename: z.boolean().optional(),
     bulkMoveConfirmThreshold: z.number().min(1).max(100).optional(),
     editorDefaultMode: z.enum(['live', 'source', 'reading']).optional(),
+    noteSidebar: z.enum(['properties', 'backlinks', 'closed']).optional(),
     autoSave: z.boolean().optional(),
     autoSaveDelayMs: z.number().min(300).max(10000).optional(),
     editorLineNumbers: z.boolean().optional(),
@@ -471,6 +473,13 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.BROWSER_LOAD, async () => wrap(loadBrowser))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SAVE, async (_e, data: unknown) => wrap(async () => saveBrowser(data)))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SIGN_OUT, async () => wrap(signOutEverywhere))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOADS, async () => wrap(listDownloads))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, async (e, id: unknown, action: unknown) =>
+    wrap(async () => actOnDownload(z.number().int().parse(id), z.enum(['show', 'cancel', 'remove', 'drag']).parse(action), e.sender))
+  )
+  ipcMain.handle(IPC_CHANNELS.FS_IMPORT, async (_e, targetDir: unknown, sources: unknown) =>
+    wrap(async () => fileService.importFiles(requireActiveRoot(), z.string().min(1).parse(targetDir), z.array(z.string().min(1)).max(1000).parse(sources)))
+  )
   ipcMain.handle(IPC_CHANNELS.BROWSER_SELECTION, async (_e, id: unknown) => wrap(async () => selectedText(z.number().int().parse(id))))
 
   // Knowledge Index, Links, Search & Graph (Phase 2)
@@ -553,8 +562,9 @@ export function registerIpcHandlers(
         const root = requireActiveRoot()
         const note = z.string().min(1).parse(notePath)
         const name = z.string().min(1).parse(fileName)
-        const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer)
-        return indexService.saveAttachment(root, note, name, data)
+        // A path for a file that is on the computer already
+        const data = typeof bytes === 'string' || bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayBuffer)
+        return indexService.saveAttachment(root, note, name, data, configService.getConfig().settings.attachmentFolder)
       })
   )
 }

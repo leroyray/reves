@@ -21,7 +21,7 @@ import { blocksOf, headingsOf, headingTarget, newBlockId, type NoteBlock } from 
 
 const MAX_SHOWN = 60
 /** An unfinished link before the cursor: ![[name#heading */
-const OPEN_LINK = /(!?)\[\[((?:[^[\]\n|]|\[(?!\[)|\](?!\]))*)$/
+export const OPEN_LINK = /(!?)\[\[((?:[^[\]\n|]|\[(?!\[)|\](?!\]))*)$/
 
 interface LinkOption extends Completion {
   /** Second line, such as the folder */
@@ -40,7 +40,7 @@ interface Source {
 }
 
 /** The shortest name that leads to this file and no other */
-function targetOf(file: VaultFile, files: VaultFile[]): string {
+export function targetOf(file: VaultFile, files: VaultFile[]): string {
   const isNote = isMarkdownPath(file.path)
   const name = (isNote ? file.stem : file.name).toLowerCase()
   const taken = files.some(
@@ -70,8 +70,13 @@ function insertLink(view: EditorView, completion: Completion, from: number, to: 
   })
 }
 
-function fileOptions(query: string, isEmbed: boolean, { files }: Source): LinkOption[] {
-  const all = files()
+export interface RankedFile {
+  file: VaultFile
+  match: Match
+}
+
+/** Files for what was typed, the closest name first */
+export function rankFiles(query: string, isEmbed: boolean, all: VaultFile[]): RankedFile[] {
   const { recentPaths } = useAppStore.getState().metadata
   const recent = new Map(recentPaths.map((p, i) => [p.replace(/\\/g, '/').toLowerCase(), i]))
   const typed = fold(query)
@@ -95,7 +100,12 @@ function fileOptions(query: string, isEmbed: boolean, { files }: Source): LinkOp
     for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return a.rank[i] < b.rank[i] ? -1 : 1
     return a.file.stem.localeCompare(b.file.stem, undefined, { numeric: true })
   })
-  return found.slice(0, MAX_SHOWN).map(({ file, match }) => {
+  return found.slice(0, MAX_SHOWN)
+}
+
+function fileOptions(query: string, isEmbed: boolean, { files }: Source): LinkOption[] {
+  const all = files()
+  return rankFiles(query, isEmbed, all).map(({ file, match }) => {
     const target = targetOf(file, all)
     return {
       label: isMarkdownPath(file.path) ? file.stem : file.name,

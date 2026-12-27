@@ -1,6 +1,6 @@
 import { openLink } from '@/modules/browser/browserStore'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Filter, LayoutGrid, ListChecks, Play, Plus, Table2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Filter, LayoutGrid, ListChecks, Play, Plus, Scaling, Table2, Trash2, X } from 'lucide-react'
 import type { VaultFile } from '@shared/types'
 import { formatFileSize, isMarkdownPath, isSamePath, LINK_TARGET } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
@@ -42,7 +42,7 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
   const [error, setError] = useState<string | null>(null)
   const [files, setFiles] = useState<VaultFile[]>([])
   const [viewIndex, setViewIndex] = useState(0)
-  const [panel, setPanel] = useState<'filter' | 'properties' | null>(null)
+  const [panel, setPanel] = useState<'filter' | 'cards' | 'properties' | null>(null)
   const [shown, setShown] = useState(PAGE)
 
   const diskRef = useRef('')
@@ -223,6 +223,14 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
           open={panel === 'filter'}
           onClick={() => setPanel(panel === 'filter' ? null : 'filter')}
         />
+        {isCards && (
+          <PanelButton
+            label="Card Size"
+            icon={<Scaling className="w-3.5 h-3.5" />}
+            open={panel === 'cards'}
+            onClick={() => setPanel(panel === 'cards' ? null : 'cards')}
+          />
+        )}
         <PanelButton
           label="View & Properties"
           icon={<ListChecks className="w-3.5 h-3.5" />}
@@ -243,9 +251,9 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
             <p className="p-10 text-center text-xs text-fg-muted">No files match these filters.</p>
           ) : isCards ? (
             <div
-              className="grid gap-3 p-4"
+              className="grid justify-center gap-3 p-4"
               style={{
-                gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${view.cardSize ?? 200}px), 1fr))`
+                gridTemplateColumns: `repeat(auto-fill, min(100%, ${cardSizeOf(view)}px))`
               }}
             >
               {visibleRows.map((file) => (
@@ -318,9 +326,11 @@ export function BaseView({ filePath }: { filePath: string }): JSX.Element {
           )}
         </div>
 
-        {panel && (
+        {panel && (panel !== 'cards' || isCards) && (
           <aside className="w-[340px] shrink-0 overflow-y-auto border-l border-border-subtle bg-bg-rail/40 p-3.5 space-y-5">
-            {panel === 'filter' ? (
+            {panel === 'cards' ? (
+              <CardLook view={view} base={base} properties={allProperties} onChange={updateView} />
+            ) : panel === 'filter' ? (
               <>
                 <FilterEditor
                   title="This view"
@@ -640,35 +650,9 @@ function ViewSettings({
             )}
           </button>
         </div>
-        {view.type === 'cards' && (
-          <>
-            <label htmlFor="base-view-image">Image</label>
-            <select
-              id="base-view-image"
-              value={view.image ? normalizeId(view.image) : ''}
-              onChange={(e) => onChange({ image: e.target.value || undefined })}
-              className={inputClass}
-            >
-              <option value="">None</option>
-              <PropertyOptions
-                properties={properties.filter((p) => !p.startsWith('file.'))}
-                base={base}
-              />
-            </select>
-            <label htmlFor="base-view-size">Card size</label>
-            <input
-              id="base-view-size"
-              type="range"
-              min={120}
-              max={480}
-              step={20}
-              value={view.cardSize ?? 200}
-              onChange={(e) => onChange({ cardSize: Number(e.target.value) })}
-              className="accent-[var(--accent)]"
-            />
-          </>
-        )}
       </section>
+
+      {view.type === 'cards' && <CardLook view={view} base={base} properties={properties} onChange={onChange} />}
 
       <section>
         <h3 className="text-xs font-semibold text-fg-primary mb-2">Properties</h3>
@@ -736,6 +720,142 @@ function ViewSettings({
   )
 }
 
+const DEFAULT_SIZE = 200
+const DEFAULT_RATIO = 0.6
+const cardSizeOf = (view: BaseViewDef): number => Number(view.cardSize) || DEFAULT_SIZE
+/** Height divided by width, as .base files store it */
+const ratioOf = (view: BaseViewDef): number => {
+  const ratio = Number(view.imageAspectRatio)
+  return ratio > 0 ? ratio : DEFAULT_RATIO
+}
+
+const SHAPES = [
+  { label: '16:9', name: 'Wide', ratio: 0.56 },
+  { label: '3:2', name: 'Landscape', ratio: 0.67 },
+  { label: '1:1', name: 'Square', ratio: 1 },
+  { label: '2:3', name: 'Portrait', ratio: 1.5 },
+  { label: '9:16', name: 'Tall', ratio: 1.78 }
+]
+
+/** How large the cards are, and the shape of their pictures */
+function CardLook({
+  view,
+  base,
+  properties,
+  onChange
+}: {
+  view: BaseViewDef
+  base: BaseFile
+  properties: string[]
+  onChange: (patch: Partial<BaseViewDef>) => void
+}): JSX.Element {
+  const size = cardSizeOf(view)
+  const ratio = ratioOf(view)
+  const choice = (on: boolean): string =>
+    `flex flex-col items-center justify-end gap-1.5 rounded border py-1.5 text-2xs ${
+      on
+        ? 'border-accent bg-accent-soft text-accent'
+        : 'border-border-default text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
+    }`
+  return (
+    <section className="space-y-3.5 text-xs text-fg-secondary">
+      <div>
+        <label className="flex justify-between mb-1">
+          <span>Card size</span>
+          <output className="tabular-nums text-fg-muted">{size} px</output>
+        </label>
+        <input
+          type="range"
+          aria-label="Card size"
+          min={100}
+          max={800}
+          step={10}
+          value={size}
+          onChange={(e) => onChange({ cardSize: Number(e.target.value) })}
+          className="block w-full accent-[var(--accent)]"
+        />
+      </div>
+
+      <div className="grid grid-cols-[84px_1fr] items-center gap-2">
+        <label htmlFor="base-view-image">Image</label>
+        <select
+          id="base-view-image"
+          value={view.image ? normalizeId(view.image) : ''}
+          onChange={(e) => onChange({ image: e.target.value || undefined })}
+          className={inputClass}
+        >
+          <option value="">None</option>
+          <PropertyOptions properties={properties.filter((p) => !p.startsWith('file.'))} base={base} />
+        </select>
+      </div>
+
+      <div>
+        <div className="flex justify-between mb-1.5">
+          <span>Image shape</span>
+          <output className="tabular-nums text-fg-muted">
+            {ratio <= 1 ? `${+(1 / ratio).toFixed(2)} : 1` : `1 : ${+ratio.toFixed(2)}`}
+          </output>
+        </div>
+        <div className="grid grid-cols-5 gap-1.5">
+          {SHAPES.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              title={s.name}
+              aria-label={`${s.name}, ${s.label}`}
+              aria-pressed={Math.abs(s.ratio - ratio) < 0.01}
+              onClick={() => onChange({ imageAspectRatio: s.ratio })}
+              className={choice(Math.abs(s.ratio - ratio) < 0.01)}
+            >
+              <span className="h-6 flex items-center">
+                <i
+                  className="block rounded-[2px] border-[1.5px] border-current"
+                  style={s.ratio > 1 ? { height: 24, width: 24 / s.ratio } : { width: 24, height: 24 * s.ratio }}
+                />
+              </span>
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <input
+          type="range"
+          aria-label="Image height"
+          title="Any shape in between"
+          min={0.25}
+          max={2.5}
+          step={0.01}
+          value={ratio}
+          onChange={(e) => onChange({ imageAspectRatio: Number(e.target.value) })}
+          className="mt-2 block w-full accent-[var(--accent)]"
+        />
+      </div>
+
+      <div className="grid grid-cols-[84px_1fr] items-center gap-2">
+        <label htmlFor="base-view-fit">Image fit</label>
+        <select
+          id="base-view-fit"
+          value={view.imageFit === 'contain' ? 'contain' : 'cover'}
+          onChange={(e) => onChange({ imageFit: e.target.value === 'contain' ? 'contain' : undefined })}
+          className={inputClass}
+        >
+          <option value="cover">Fill the shape</option>
+          <option value="contain">Show the whole image</option>
+        </select>
+      </div>
+
+      {(view.cardSize !== undefined || view.imageAspectRatio !== undefined || view.imageFit !== undefined) && (
+        <button
+          type="button"
+          onClick={() => onChange({ cardSize: undefined, imageAspectRatio: undefined, imageFit: undefined })}
+          className="text-accent hover:underline"
+        >
+          Reset size and shape
+        </button>
+      )}
+    </section>
+  )
+}
+
 function Card({
   file,
   view,
@@ -778,16 +898,16 @@ function Card({
       {play}
       {(view.image || ownImage) && (
         <div
-          className="bg-bg-input"
-          // .base files store height divided by width
-          style={{ aspectRatio: String(1 / (Number(view.imageAspectRatio) || 0.6)) }}
+          // The picture lies on top of its box, so a tall one cannot stretch it
+          className="relative shrink-0 overflow-hidden bg-bg-input"
+          style={{ aspectRatio: String(1 / ratioOf(view)) }}
         >
           {url && (
             <img
               src={url}
               alt=""
               loading="lazy"
-              className={`w-full h-full ${view.imageFit === 'contain' ? 'object-contain' : 'object-cover'}`}
+              className={`absolute inset-0 w-full h-full ${view.imageFit === 'contain' ? 'object-contain' : 'object-cover'}`}
             />
           )}
         </div>

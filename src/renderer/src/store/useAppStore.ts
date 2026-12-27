@@ -246,13 +246,13 @@ function removePathPrefix(list: string[], deletedPath: string): string[] {
   })
 }
 
-/** Home, hubs, and the daily note and template folders keep pointing at things that were renamed or moved. */
+/** Home, hubs, and the folders chosen in Settings keep pointing at things that were renamed or moved. */
 function remapSettingsAndHome(oldPath: string, newPath: string): void {
   useDashboardStore.getState().remapPath(oldPath, newPath)
   remapNote(oldPath, newPath)
   const { activeWorkspace, config, updateSettings } = useAppStore.getState()
   const patch: Partial<AppSettings> = {}
-  for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder', 'atlasFolder'] as const) {
+  for (const key of ['dailyNoteFolder', 'dailyNoteTemplate', 'templateFolder', 'atlasFolder', 'attachmentFolder'] as const) {
     const value = config.settings[key]
     if (!activeWorkspace || !value) continue
     const [next] = remapPathList([joinPath(activeWorkspace.path, value)], oldPath, newPath)

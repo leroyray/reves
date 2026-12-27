@@ -195,6 +195,30 @@ export class FileService {
     return this.getInfo(workspaceRoot, destPath)
   }
 
+  /** Copies files and folders from anywhere on the computer. Those already in the workspace are given back, to be moved. */
+  async importFiles(workspaceRoot: string, targetDir: string, sources: string[]): Promise<{ copied: string[]; inside: string[] }> {
+    const dir = assertPathInsideRoot(targetDir, workspaceRoot)
+    const copied: string[] = []
+    const inside: string[] = []
+    for (const given of sources) {
+      const source = path.resolve(given)
+      const rel = path.relative(path.resolve(workspaceRoot), source)
+      if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
+        inside.push(source)
+        continue
+      }
+      const toDir = path.relative(source, dir)
+      if (!toDir.startsWith('..') && !path.isAbsolute(toDir)) throw new Error('A folder cannot be copied into itself.')
+      const isFolder = (await fs.stat(source)).isDirectory()
+      const { name, ext } = isFolder ? { name: path.basename(source), ext: '' } : path.parse(source)
+      let dest = path.join(dir, `${name}${ext}`)
+      for (let n = 1; await this.exists(workspaceRoot, dest); n++) dest = path.join(dir, `${name}-${n}${ext}`)
+      await fs.cp(source, dest, { recursive: true, force: false, errorOnExist: true })
+      copied.push(dest)
+    }
+    return { copied, inside }
+  }
+
   async copy(
     workspaceRoot: string,
     sourcePath: string,

@@ -1,9 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, Menu, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, session, shell, webContents } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/channels'
-import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type SearchEngine, type WebEvent } from '@shared/browser'
+import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type Download, type SearchEngine, type WebEvent } from '@shared/browser'
 import type { AppSettings } from '@shared/types'
 
 /* ---- Saved bookmarks, history and choices ---- */
@@ -58,6 +58,95 @@ export async function signOutEverywhere(): Promise<void> {
   await web.clearAuthCache()
 }
 
+/* ---- Downloads since the app was opened ---- */
+
+interface Kept {
+  info: Download
+  item: Electron.DownloadItem | null
+  /** For the pointer while the file is dragged */
+  icon: Electron.NativeImage | null
+}
+const kept = new Map<number, Kept>()
+let lastId = 0
+
+// Dragging needs a picture, even when Windows has none for the file
+const PLAIN_ICON = nativeImage.createFromBitmap(Buffer.alloc(16 * 16 * 4, 0xc0), { width: 16, height: 16 })
+
+const isThere = (target: string): Promise<boolean> => fs.access(target).then(() => true, () => false)
+
+function followDownload(item: Electron.DownloadItem, tell: (event: WebEvent) => void): void {
+  const id = ++lastId
+  const update = (state: Download['state']): Kept => {
+    const before = kept.get(id)
+    const target = item.getSavePath()
+    const now: Kept = {
+      item: state === 'progressing' ? item : null,
+      icon: before?.icon ?? null,
+      info: {
+        id,
+        name: path.basename(target) || item.getFilename(),
+        path: target,
+        url: item.getURL(),
+        state,
+        received: item.getReceivedBytes(),
+        total: item.getTotalBytes(),
+        icon: before?.info.icon ?? null
+      }
+    }
+    kept.set(id, now)
+    tell({ type: 'download', item: now.info })
+    return now
+  }
+  // Windows asks where to save each file. Until that is answered there is nothing to show.
+  item.on('updated', () => item.getSavePath() && update('progressing'))
+  item.once('done', (_e, state) => {
+    if (state === 'cancelled') {
+      if (kept.delete(id)) tell({ type: 'download-gone', id })
+      return
+    }
+    if (state === 'interrupted') {
+      update('failed')
+      tell({ type: 'notice', tone: 'error', text: `"${item.getFilename()}" could not be downloaded.` })
+      return
+    }
+    const done = update('completed')
+    tell({ type: 'notice', tone: 'success', text: `Downloaded "${done.info.name}"` })
+    void app.getFileIcon(done.info.path, { size: 'normal' }).then(
+      (icon) => {
+        if (icon.isEmpty() || !kept.has(id)) return
+        done.icon = icon
+        done.info = { ...done.info, icon: icon.toDataURL() }
+        tell({ type: 'download', item: done.info })
+      },
+      () => {}
+    )
+  })
+}
+
+/** Newest first, after checking that the files are still there */
+export async function listDownloads(): Promise<Download[]> {
+  await Promise.all(
+    [...kept.values()].map(async (k) => {
+      if (k.info.state !== 'completed' && k.info.state !== 'missing') return
+      k.info = { ...k.info, state: (await isThere(k.info.path)) ? 'completed' : 'missing' }
+    })
+  )
+  return [...kept.values()].map((k) => k.info).reverse()
+}
+
+export async function actOnDownload(id: number, action: 'show' | 'cancel' | 'remove' | 'drag', from: Electron.WebContents): Promise<void> {
+  const found = kept.get(id)
+  if (!found) throw new Error('That download is no longer in the list.')
+  if (action === 'cancel') found.item?.cancel()
+  else if (action === 'remove') {
+    if (!found.item) kept.delete(id)
+  } else {
+    if (!(await isThere(found.info.path))) throw new Error(`"${found.info.name}" was moved or deleted.`)
+    if (action === 'show') shell.showItemInFolder(found.info.path)
+    else if (found.info.state === 'completed') from.startDrag({ file: found.info.path, icon: found.icon ?? PLAIN_ICON })
+  }
+}
+
 /* ---- Web pages ---- */
 
 /** A web page shown by the browser, or null for anything else, such as the app's own window */
@@ -90,13 +179,7 @@ export function setUpWebSession(settings: AppSettings, tell: (event: WebEvent) =
     told.add(host + permission)
     tell({ type: 'notice', tone: 'info', text: `${host} asked for ${what}. Rêves does not allow that. Your normal browser can.` })
   })
-  // Windows asks where to save each file
-  web.on('will-download', (_event, item) => {
-    item.once('done', (_e, state) => {
-      if (state === 'completed') tell({ type: 'notice', tone: 'success', text: `Downloaded "${path.basename(item.getSavePath())}"` })
-      else if (state === 'interrupted') tell({ type: 'notice', tone: 'error', text: `"${item.getFilename()}" could not be downloaded.` })
-    })
-  })
+  web.on('will-download', (_event, item) => followDownload(item, tell))
   web.setSpellCheckerEnabled(settings.spellcheckEnabled)
   const languages = settings.spellcheckLanguages.filter((l) => web.availableSpellCheckerLanguages.includes(l))
   if (languages.length > 0) web.setSpellCheckerLanguages(languages)

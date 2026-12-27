@@ -20,6 +20,7 @@ export type SortOrder = 'asc' | 'desc'
 
 export type DeleteMode = 'trash' | 'permanent'
 
+export type NoteSidebar = 'properties' | 'backlinks' | 'closed'
 export type EditorViewMode = 'live' | 'source' | 'reading'
 
 export interface NoteMeta {
@@ -215,6 +216,8 @@ export interface AppSettings {
   deleteMode: DeleteMode
   defaultWorkspaceId: string | null
   defaultNewNoteFolder: string
+  /** Folder for pasted, dropped and attached files, relative to the workspace. Null keeps them beside each note. */
+  attachmentFolder: string | null
   sidebarOpen: boolean
   sidebarWidth: number
   sortBy: SortField
@@ -224,6 +227,8 @@ export interface AppSettings {
   confirmOnRename: boolean
   bulkMoveConfirmThreshold: number
   editorDefaultMode: EditorViewMode
+  /** What is open to the right of a note */
+  noteSidebar: NoteSidebar
   autoSave: boolean
   autoSaveDelayMs: number
   editorLineNumbers: boolean
@@ -392,6 +397,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deleteMode: 'trash',
   defaultWorkspaceId: null,
   defaultNewNoteFolder: '',
+  attachmentFolder: null,
   sidebarOpen: true,
   sidebarWidth: 268,
   sortBy: 'name',
@@ -401,6 +407,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   confirmOnRename: true,
   bulkMoveConfirmThreshold: 5,
   editorDefaultMode: 'reading',
+  noteSidebar: 'properties',
   autoSave: true,
   autoSaveDelayMs: 900,
   editorLineNumbers: false,

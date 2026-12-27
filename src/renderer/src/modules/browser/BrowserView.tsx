@@ -6,6 +6,7 @@ import type { TabItem } from '@shared/types'
 import { ContextMenu } from '@/components/ContextMenu'
 import { rememberWebTab, useAppStore } from '@/store/useAppStore'
 import { AddressBar } from './AddressBar'
+import { DownloadsButton, DownloadsPanel, useDownloads } from './DownloadsPanel'
 import { NotesPanel } from './NotesPanel'
 import { activeWebTab, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, viewOf } from './browserStore'
 import './browser.css'
@@ -13,6 +14,7 @@ import './browser.css'
 /** One web tab: its bars, the page, and a note beside it. The page itself is drawn by WebLayer. */
 export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
   const notesOpen = useBrowser((s) => s.notesOpen)
+  const downloadsOpen = useDownloads((s) => s.open)
   const tabId = tab.id
 
   useEffect(() => rememberWebTab(tabId), [tabId])
@@ -36,11 +38,24 @@ export function BrowserView({ tab }: { tab: TabItem }): JSX.Element {
         <Panel id="page" order={1} minSize={30}>
           <PageArea tab={tab} />
         </Panel>
-        {notesOpen && (
+        {(notesOpen || downloadsOpen) && (
           <>
             <PanelResizeHandle className="w-[3px] bg-border-subtle hover:bg-accent cursor-col-resize" />
             <Panel id="notes" order={2} defaultSize={38} minSize={20}>
-              <NotesPanel tabId={tabId} />
+              {/* One above the other, so that a download can be dragged into the note */}
+              <PanelGroup direction="vertical" autoSaveId="reves-browser-side" className="web-side">
+                {notesOpen && (
+                  <Panel id="note" order={1} minSize={25}>
+                    <NotesPanel tabId={tabId} />
+                  </Panel>
+                )}
+                {notesOpen && downloadsOpen && <PanelResizeHandle className="h-[3px] bg-border-subtle hover:bg-accent cursor-row-resize" />}
+                {downloadsOpen && (
+                  <Panel id="downloads" order={2} defaultSize={notesOpen ? 40 : 100} minSize={15}>
+                    <DownloadsPanel />
+                  </Panel>
+                )}
+              </PanelGroup>
             </Panel>
           </>
         )}
@@ -85,6 +100,7 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       >
         <ExternalLink />
       </button>
+      <DownloadsButton />
       {loading && url && <i className="web-loading" />}
     </div>
   )

@@ -1,7 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AtlasAnswer, AtlasAnswers, AtlasKeys, AtlasRequest } from '@shared/atlas'
 import type { RadioData } from '@shared/radio'
-import type { BrowserData, WebEvent } from '@shared/browser'
+import type { BrowserData, Download, WebEvent } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { SongNote } from '@shared/music'
 import type {
@@ -71,6 +71,8 @@ export interface RevesAPI {
     reset: () => Promise<OperationResult<AppSettings>>
   }
   fs: {
+    /** Copies dropped files into a folder. Gives back those that are in the workspace already. */
+    importFiles: (targetDir: string, files: File[]) => Promise<OperationResult<{ copied: string[]; inside: string[] }>>
     readDir: (dirPath: string, showHidden?: boolean) => Promise<OperationResult<FileNode[]>>
     readFileText: (filePath: string) => Promise<OperationResult<string>>
     writeFileText: (
@@ -123,7 +125,8 @@ export interface RevesAPI {
     attachFile: (
       notePath: string,
       fileName: string,
-      bytes: Uint8Array
+      /** A file from the computer is copied by its path, however large it is */
+      file: File
     ) => Promise<OperationResult<string>>
     onUpdated: (cb: () => void) => () => void
     searchAll: (query: string, limit?: number) => Promise<OperationResult<MentionResults>>
@@ -155,6 +158,9 @@ export interface RevesAPI {
     signOut: () => Promise<OperationResult<void>>
     /** The text selected in a web page */
     selection: (webContentsId: number) => Promise<OperationResult<string>>
+    downloads: () => Promise<OperationResult<Download[]>>
+    /** Dragging starts a drag that every program accepts */
+    download: (id: number, action: 'show' | 'cancel' | 'remove' | 'drag') => Promise<OperationResult<void>>
     onEvent: (cb: (event: WebEvent) => void) => () => void
   }
 }
@@ -200,6 +206,8 @@ const api: RevesAPI = {
     reset: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET)
   },
   fs: {
+    importFiles: (targetDir, files) =>
+      ipcRenderer.invoke(IPC_CHANNELS.FS_IMPORT, targetDir, files.map((f) => webUtils.getPathForFile(f)).filter(Boolean)),
     readDir: (dirPath, showHidden) =>
       ipcRenderer.invoke(IPC_CHANNELS.FS_READ_DIR, dirPath, showHidden),
     readFileText: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FS_READ_FILE_TEXT, filePath),
@@ -247,8 +255,13 @@ const api: RevesAPI = {
     listFolders: () => ipcRenderer.invoke(IPC_CHANNELS.INDEX_LIST_FOLDERS),
     updateLinksOnRename: (oldPath, newPath) =>
       ipcRenderer.invoke(IPC_CHANNELS.INDEX_UPDATE_LINKS_ON_RENAME, oldPath, newPath),
-    attachFile: (notePath, fileName, bytes) =>
-      ipcRenderer.invoke(IPC_CHANNELS.INDEX_ATTACH_FILE, notePath, fileName, bytes),
+    attachFile: async (notePath, fileName, file) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.INDEX_ATTACH_FILE,
+        notePath,
+        fileName,
+        webUtils.getPathForFile(file) || new Uint8Array(await file.arrayBuffer())
+      ),
     onUpdated: (cb) => {
       const listener = (): void => cb()
       ipcRenderer.on(IPC_CHANNELS.INDEX_UPDATED, listener)
@@ -280,6 +293,8 @@ const api: RevesAPI = {
     load: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_LOAD),
     save: (data) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SAVE, data),
     signOut: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SIGN_OUT),
+    downloads: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOADS),
+    download: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, id, action),
     selection: (id) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SELECTION, id),
     onEvent: (cb) => {
       const listener = (_event: Electron.IpcRendererEvent, event: WebEvent): void => cb(event)

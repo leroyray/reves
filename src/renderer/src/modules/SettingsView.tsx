@@ -431,6 +431,32 @@ export function SettingsView(): JSX.Element {
               </SettingRow>
 
               <SettingRow
+                label="Attachment Folder"
+                description="Where images and other files go when you paste, drop, or attach them. Files you already have stay where they are."
+              >
+                <select
+                  aria-label="Attachment folder"
+                  // A slash cannot be the name of a folder, so it can stand for the root
+                  value={settings.attachmentFolder === '' ? '/' : (settings.attachmentFolder ?? '')}
+                  onChange={(e) =>
+                    updateSettings({ attachmentFolder: e.target.value === '/' ? '' : e.target.value || null })
+                  }
+                  className="w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none"
+                >
+                  <option value="">Beside each note</option>
+                  <option value="/">Workspace root</option>
+                  {settings.attachmentFolder && !folders.includes(settings.attachmentFolder) && (
+                    <option value={settings.attachmentFolder}>{settings.attachmentFolder} (not found)</option>
+                  )}
+                  {folders.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </SettingRow>
+
+              <SettingRow
                 label="Hide .md Extension"
                 description="Show notes by name only in the explorer, tabs, and lists."
               >

@@ -1,0 +1,71 @@
+/* The panel to the right of a note */
+.ns { width: 300px; }
+.ns-tabs { display: flex; flex: none; gap: 2px; padding: 5px 6px; border-bottom: 1px solid var(--border-subtle); }
+.ns-tabs > button { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 6px; font-size: 12px; color: var(--fg-muted); }
+.ns-tabs > button:hover { color: var(--fg-primary); background: var(--bg-hover); }
+.ns-tabs > button[aria-selected='true'] { color: var(--accent); background: var(--accent-soft); }
+.ns-tabs svg { width: 13px; height: 13px; }
+.ns-tabs span { font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+
+.np { min-height: 100%; padding: 8px 6px 40px; font-size: 12.5px; color: var(--fg-primary); }
+.np-none, .np-empty { padding: 10px 8px; color: var(--fg-muted); line-height: 1.5; }
+.np-empty { font-size: 12.5px; }
+.np-row { position: relative; display: grid; grid-template-columns: 24px 88px minmax(0, 1fr); align-items: start; border-radius: 6px; }
+.np-row:hover { background: var(--bg-hover); }
+.np-row[data-drop], .np-add[data-drop] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.np-kind { position: relative; display: grid; place-items: center; width: 24px; height: 28px; color: var(--fg-muted); }
+.np-kind:hover { color: var(--fg-primary); }
+.np-kind svg { width: 14px; height: 14px; }
+.np-kind select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.np-kind select:disabled { cursor: default; }
+.np-kind:focus-within { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 6px; }
+.np-name > button { display: block; width: 100%; padding: 5px 6px 5px 2px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; color: var(--fg-secondary); cursor: text; }
+.np-name-new { grid-column: 2 / 4; }
+.np-value { min-width: 0; }
+.np-text { display: block; width: 100%; min-height: 28px; padding: 5px 24px 5px 6px; text-align: left; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.np-text a, .np-chip a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
+.np-text a:hover, .np-chip a:hover { text-decoration-color: currentColor; }
+.np-blank { color: var(--fg-muted); }
+.np :is(.np-text, .np-name > button, .np-more, .np-remove, .np-add):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+
+.np-field, .np-plain { display: block; width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--accent); border-radius: 6px; background: var(--bg-input); color: var(--fg-primary); font: inherit; line-height: 18px; outline: none; }
+.np-field { field-sizing: content; min-height: 28px; max-height: 220px; resize: none; overflow-wrap: anywhere; }
+.np :is(.np-field, .np-plain):focus-visible { outline: none; }
+.np-field::placeholder, .np-plain::placeholder { color: var(--fg-muted); }
+.np-plain { width: calc(100% - 24px); min-height: 28px; border-color: transparent; background: transparent; color-scheme: dark; }
+[data-theme='light'] .np-plain { color-scheme: light; }
+.np-plain:hover { border-color: var(--border-default); }
+.np-plain:focus { border-color: var(--accent); background: var(--bg-input); }
+.np-value > input[type='checkbox'] { width: 15px; height: 15px; margin: 6.5px 6px; accent-color: var(--accent); }
+
+.np-list { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; padding: 3px 24px 3px 4px; cursor: text; }
+.np-list > .np-field { flex: 1 1 70px; }
+.np-chip { display: inline-flex; align-items: center; max-width: 100%; padding-left: 8px; border-radius: 11px; background: var(--accent-soft); line-height: 18px; cursor: default; }
+.np-chip > span { min-width: 0; padding: 2px 0; overflow-wrap: anywhere; }
+.np-chip > button { display: grid; flex: none; place-items: center; width: 20px; height: 22px; color: var(--fg-muted); }
+.np-chip > button:hover { color: var(--fg-primary); }
+.np-chip svg, .np-more svg { width: 12px; height: 12px; }
+.np-more { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 2px; color: var(--fg-muted); }
+.np-row:not(:hover, :focus-within) .np-more:has(svg) { opacity: 0; }
+.np-remove { position: absolute; top: 4px; right: 3px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; color: var(--fg-muted); opacity: 0; }
+.np-row:hover .np-remove, .np-remove:focus-visible { opacity: 1; }
+.np-remove:hover { color: var(--fg-primary); background: var(--bg-active); }
+.np-remove svg { width: 13px; height: 13px; }
+.np-row:has(.np-field) .np-remove { display: none; }
+.np-row:has(.np-value > .np-field) .np-value { padding-right: 2px; }
+.np-add { display: flex; align-items: center; gap: 7px; margin-top: 4px; padding: 6px 10px 6px 5px; border-radius: 6px; font-size: 12.5px; color: var(--fg-muted); }
+.np-add:hover { color: var(--fg-primary); background: var(--bg-hover); }
+.np-add svg { width: 14px; height: 14px; }
+
+.np-suggest { position: fixed; z-index: 1000; display: flex; flex-direction: column; width: 290px; max-width: calc(100vw - 16px); overflow: hidden; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-elevated); color: var(--fg-primary); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); font-family: var(--font-ui); font-size: 12.5px; }
+.np-suggest > div { min-height: 0; padding: 5px; overflow-y: auto; }
+.np-suggest [role='option'] { display: flex; align-items: center; gap: 9px; padding: 5px 9px; border-radius: 5px; line-height: 18px; cursor: pointer; }
+.np-suggest [data-active='true'] { background: var(--accent-soft); }
+.np-suggest [role='option'] > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.np-suggest small { display: block; font-size: 11px; line-height: 15px; color: var(--fg-muted); }
+.np-suggest em { flex: none; font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.np-suggest svg { flex: none; width: 14px; height: 14px; color: var(--fg-muted); }
+.np-suggest footer { flex: none; padding: 6px 12px; border-top: 1px solid var(--border-subtle); font-size: 11.5px; color: var(--fg-muted); }
+
+.reves-drag-picture { position: fixed; top: -400px; left: 0; padding: 3px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-elevated); }
+.reves-drag-picture img { display: block; max-width: 130px; max-height: 100px; border-radius: 4px; }

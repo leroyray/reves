@@ -7,7 +7,7 @@ import {
   highlightActiveLine,
   placeholder as cmPlaceholder
 } from '@codemirror/view'
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, undo } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
@@ -33,6 +33,7 @@ import {
   ListOrdered,
   Minus,
   Network,
+  PanelRight,
   Paperclip,
   Pin,
   PinOff,
@@ -43,8 +44,12 @@ import {
   Strikethrough,
   Table2
 } from 'lucide-react'
-import type { BacklinkEntry, EditorViewMode, VaultFile } from '@shared/types'
+import type { BacklinkEntry, EditorViewMode, NoteSidebar as SidebarTab, VaultFile } from '@shared/types'
 import { displayFileName, isSamePath } from '@shared/utils'
+import { attachFiles, IMAGE_DRAG, pastedFiles } from './imageDrag'
+import { NoteProperties } from './NoteProperties'
+import { NoteSidebar } from './NoteSidebar'
+import { editProperties, hasBrokenProperties, type PropertyEdit } from './properties'
 import { linkCompletion } from './linkCompletion'
 import { lineOf, onJump, sameHeading } from './noteAnchors'
 import { useAppStore } from '@/store/useAppStore'
@@ -87,7 +92,6 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const indexRevision = useAppStore((s) => s.indexRevision)
 
   const openOrCreateNoteByLink = useAppStore((s) => s.openOrCreateNoteByLink)
-  const openFileTab = useAppStore((s) => s.openFileTab)
   const openExternal = useAppStore((s) => s.openExternal)
   const revealInExplorer = useAppStore((s) => s.revealInExplorer)
   const togglePinPath = useAppStore((s) => s.togglePinPath)
@@ -104,7 +108,9 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
     // A note that was just created is empty, so start it in the editor
     useAppStore.getState().takeFreshNote(filePath) || compact ? 'live' : settings.editorDefaultMode
   )
-  const [showBacklinks, setShowBacklinks] = useState(!compact)
+  const updateSettings = useAppStore((s) => s.updateSettings)
+  const sidebar: SidebarTab = compact ? 'closed' : settings.noteSidebar
+  const setSidebar = useCallback((tab: SidebarTab) => void updateSettings({ noteSidebar: tab }), [updateSettings])
   const [backlinks, setBacklinks] = useState<BacklinkEntry[]>([])
   const [lightbox, setLightbox] = useState<LightboxImage | null>(null)
 
@@ -190,9 +196,14 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   // Save when the window loses focus or closes, not only after the typing pause
   useEffect(() => {
     const flush = async (): Promise<void> => {
+      // A property that is still being typed counts too
+      const field = document.activeElement
+      if (field instanceof HTMLElement && field.closest('.np') && rootRef.current?.contains(field)) field.blur()
       if (useAppStore.getState().config.settings.autoSave) await saveFile()
     }
-    const onBlur = (): void => void flush()
+    const onBlur = (): void => {
+      if (useAppStore.getState().config.settings.autoSave) void saveFile()
+    }
     window.addEventListener('blur', onBlur)
     const unregister = registerFlusher(flush)
     return () => {
@@ -250,11 +261,73 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       if (res.ok && res.data) setBacklinks(res.data)
     })
     window.reves.index.listFiles().then((res) => {
-      if (res.ok && res.data) vaultFilesRef.current = res.data
+      if (!res.ok || !res.data) return
+      vaultFilesRef.current = res.data
+      setVaultFiles(res.data)
     })
   }, [filePath, indexRevision])
 
   const vaultFilesRef = useRef<VaultFile[]>([])
+  const [vaultFiles, setVaultFiles] = useState<VaultFile[]>([])
+
+  /** Takes over new text, from the editor or the properties, and saves it after a pause */
+  const noteChanged = useCallback(
+    (next: string) => {
+      latestContentRef.current = next
+      setContent(next)
+      const { autoSave, autoSaveDelayMs } = useAppStore.getState().config.settings
+      if (!autoSave) return
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = setTimeout(() => void saveFile(next), autoSaveDelayMs)
+    },
+    [saveFile]
+  )
+
+  /** Earlier texts of the note, for undoing property changes while reading */
+  const readingUndoRef = useRef<Array<{ before: string; after: string }>>([])
+  useEffect(() => {
+    readingUndoRef.current = []
+  }, [filePath, mode])
+
+  const editProperty = useCallback(
+    (edit: PropertyEdit) => {
+      const view = viewRef.current
+      const before = latestContentRef.current
+      const change = editProperties(view ? view.state.doc.toString() : before.replace(/\r\n/g, '\n'), edit)
+      if (!change) {
+        notify("This note's properties could not be read, so nothing was changed. You can fix them in Source.", 'error')
+        return
+      }
+      if (change.to === 0 && !change.insert) return
+      if (view) {
+        const changes = view.state.changes({ from: 0, to: change.to, insert: change.insert })
+        view.dispatch({
+          changes,
+          // The cursor stays in the text, after the properties
+          selection: view.state.selection.map(changes, 1),
+          annotations: isolateHistory.of('full'),
+          // Live guards the hidden properties against typing
+          filter: false
+        })
+        return
+      }
+      const text = change.insert + before.replace(/\r\n/g, '\n').slice(change.to)
+      const after = before.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text
+      readingUndoRef.current.push({ before, after })
+      noteChanged(after)
+    },
+    [noteChanged, notify]
+  )
+
+  const undoProperty = useCallback(() => {
+    if (viewRef.current) {
+      undo(viewRef.current)
+      return
+    }
+    const last = readingUndoRef.current.pop()
+    // Not when another program changed the note since
+    if (last && last.after === latestContentRef.current) noteChanged(last.before)
+  }, [noteChanged])
 
   const insertIntoView = useCallback((view: EditorView, text: string, kind: InsertKind) => {
     const doc = view.state.doc.toString()
@@ -336,6 +409,17 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
         cmPlaceholder('Start writing in Markdown... Type [[ to link a note'),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(editorHighlightStyle),
+        EditorView.domEventHandlers({
+          paste: (e, v) => {
+            const files = pastedFiles(e.clipboardData)
+            if (files.length === 0) return false
+            e.preventDefault()
+            void insertFilesRef.current(v, files, true)
+            return true
+          },
+          // A picture of this note that is dropped back into the text stays where it was
+          drop: (e) => e.dataTransfer?.types.includes(IMAGE_DRAG) ?? false
+        }),
         linkCompletion({ notePath: filePath, files: () => vaultFilesRef.current }),
         lineNumCompartmentRef.current.of(settings.editorLineNumbers ? lineNumbers() : []),
         modeCompartmentRef.current.of(
@@ -384,14 +468,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
             // Keep Windows line endings in files that already use them
             const text = update.state.doc.toString()
             const next = usesCrlf ? text.replace(/\n/g, '\r\n') : text
-            latestContentRef.current = next
-            setContent(next)
-            if (useAppStore.getState().config.settings.autoSave) {
-              if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
-              autoSaveTimerRef.current = setTimeout(() => {
-                saveFile(next)
-              }, useAppStore.getState().config.settings.autoSaveDelayMs)
-            }
+            noteChanged(next)
           }
         })
       ]
@@ -415,7 +492,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       view.destroy()
       viewRef.current = null
     }
-  }, [loading, mode, filePath, saveFile, openOrCreateNoteByLink, openImage, insertIntoView])
+  }, [loading, mode, filePath, saveFile, noteChanged, openOrCreateNoteByLink, openImage, insertIntoView])
 
   // Links to a heading or a paragraph
   useEffect(() => {
@@ -498,19 +575,47 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
     })
   }
 
-  const handleAttachFiles = async (files: FileList | null): Promise<void> => {
+  const handleAttachFiles = async (files: FileList | null, at?: { x: number; y: number }): Promise<void> => {
     if (!files || files.length === 0) return
-    for (const file of Array.from(files)) {
-      const buf = new Uint8Array(await file.arrayBuffer())
-      const res = await window.reves.index.attachFile(filePath, file.name, buf)
-      if (res.ok && res.data) {
-        insertSnippet(`![[${res.data}]]\n`, '', '')
-        notify(`Attached "${file.name}"`, 'success')
-      } else {
-        notify(res.error ?? `Failed to attach "${file.name}".`, 'error')
+    const view = viewRef.current
+    if (!view) {
+      notify('Switch to Live or Source to add files to the text.', 'info')
+      return
+    }
+    // Where they were dropped, or else at the cursor
+    const pos = at ? view.posAtCoords(at) : null
+    if (pos !== null) view.dispatch({ selection: { anchor: pos } })
+    await insertFiles(view, Array.from(files), false)
+  }
+
+  /** Saves the files beside the note and shows them at the cursor */
+  const insertFiles = async (view: EditorView, files: File[], pasted: boolean): Promise<void> => {
+    try {
+      const embeds = (await attachFiles(filePath, files, pasted)).map((target) => `![[${target}]]`).join('\n')
+      // The note was closed or switched to reading in the meantime
+      if (viewRef.current !== view) {
+        notify('Saved beside the note, but not added to it, as the editor was closed.', 'error')
+        return
       }
+      const { from, to } = view.state.selection.main
+      const line = view.state.doc.lineAt(from)
+      // On a line of its own it shows as a picture right away; within a sentence it stays there
+      const isAlone = !line.text.slice(0, from - line.from).trim() && !view.state.sliceDoc(to, view.state.doc.lineAt(to).to).trim()
+      const insert = isAlone || files.length > 1 ? `${embeds}\n` : embeds
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        scrollIntoView: true,
+        annotations: isolateHistory.of('full'),
+        userEvent: 'input.paste'
+      })
+      view.focus()
+    } catch (error) {
+      notify((error as Error).message, 'error')
     }
   }
+  const insertFilesRef = useRef(insertFiles)
+  insertFilesRef.current = insertFiles
 
   // Stats
   const stats = useMemo(() => {
@@ -521,6 +626,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   }, [content])
 
   const note = useMemo(() => splitFrontmatter(content), [content])
+  const isBroken = useMemo(() => note.frontmatter === null && hasBrokenProperties(content), [note, content])
   const banner = parseBannerSource(note.frontmatter?.banner)
 
   if (loading) {
@@ -545,7 +651,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       onDrop={(e) => {
         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           e.preventDefault()
-          handleAttachFiles(e.dataTransfer.files)
+          void handleAttachFiles(e.dataTransfer.files, { x: e.clientX, y: e.clientY })
         }
       }}
     >
@@ -604,16 +710,19 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
 
             <button
               type="button"
-              onClick={() => setShowBacklinks((b) => !b)}
-              title="Toggle Backlinks Panel"
+              onClick={() => setSidebar(sidebar === 'closed' ? 'properties' : 'closed')}
+              // Opens for a picture that is being dragged to a property
+              onDragEnter={() => sidebar !== 'properties' && setSidebar('properties')}
+              title={sidebar === 'closed' ? 'Show Properties and Backlinks' : 'Hide the Panel'}
+              aria-pressed={sidebar !== 'closed'}
               className={`px-2 py-1 rounded text-2xs flex items-center gap-1 transition-colors ${
-                showBacklinks
+                sidebar !== 'closed'
                   ? 'bg-accent-soft text-accent'
                   : 'text-fg-secondary hover:text-fg-primary hover:bg-bg-hover'
               }`}
             >
-              <Network className="w-3 h-3" />
-              <span>Backlinks ({backlinks.length})</span>
+              <PanelRight className="w-3 h-3" />
+              <span>Properties</span>
             </button>
 
             <button
@@ -743,7 +852,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
         </div>
       )}
 
-      {/* Main Editor + Backlinks split */}
+      {/* Note and its panel */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <div className="flex-1 min-w-0 overflow-y-auto">
           {banner && mode !== 'source' && (
@@ -763,41 +872,25 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
           )}
         </div>
 
-        {/* Backlinks Panel */}
-        {showBacklinks && (
-          <aside className="w-64 shrink-0 border-l border-border-subtle bg-bg-rail/30 flex flex-col overflow-hidden">
-            <div className="px-3 py-2 border-b border-border-subtle flex items-center justify-between">
-              <span className="text-2xs font-semibold uppercase tracking-wider text-fg-muted">
-                Backlinks ({backlinks.length})
-              </span>
-            </div>
-            <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-              {backlinks.length === 0 ? (
-                <div className="px-2 py-6 text-center text-2xs text-fg-subtle">
-                  No other notes link to this note yet.
-                </div>
-              ) : (
-                backlinks.map((bl, idx) => (
-                  <button
-                    key={`${bl.sourcePath}-${bl.line}-${idx}`}
-                    type="button"
-                    onClick={() => openFileTab(bl.sourcePath)}
-                    className="w-full text-left p-2 rounded-md bg-bg-elevated/60 hover:bg-bg-hover border border-border-subtle transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-accent truncate">
-                        {bl.sourceName}
-                      </span>
-                      <span className="text-[10px] text-fg-subtle shrink-0">L{bl.line}</span>
-                    </div>
-                    <p className="mt-1 text-2xs text-fg-muted line-clamp-2 break-words">
-                      {bl.snippet}
-                    </p>
-                  </button>
-                ))
-              )}
-            </div>
-          </aside>
+        {/* Properties and Backlinks */}
+        {sidebar !== 'closed' && (
+          <NoteSidebar
+            tab={sidebar}
+            onTab={setSidebar}
+            backlinks={backlinks}
+            propertyCount={Object.keys(note.frontmatter ?? {}).length}
+          >
+            <NoteProperties
+              key={filePath}
+              properties={note.frontmatter}
+              isBroken={isBroken}
+              notePath={filePath}
+              files={vaultFiles}
+              onEdit={editProperty}
+              onUndo={undoProperty}
+              onShowSource={() => setMode('source')}
+            />
+          </NoteSidebar>
         )}
       </div>
 

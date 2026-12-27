@@ -4,6 +4,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { createAudioEmbed } from '@/modules/music/audioEmbed'
 import { createPdfEmbed } from '@/modules/pdf/pdfEmbed'
 import { toFileUrl } from './fileUrl'
+import { startImageDrag } from './imageDrag'
 import { splitFrontmatter, type ParsedEmbed } from './embedUtils'
 import { jumpTo, sectionOf } from './noteAnchors'
 import { renderMarkdown } from './renderMarkdown'
@@ -107,6 +108,7 @@ async function mountEmbed(host: HTMLElement, index: number, ctx: MarkdownContext
     })
     img.src = url
     media = img
+    host.draggable = true
   } else if (spec.kind === 'audio' && url.startsWith('reves-file:')) {
     media = createAudioEmbed(new URL(url).searchParams.get('path') ?? '', ctx.notePath)
   } else if (spec.kind === 'audio' || spec.kind === 'video') {
@@ -203,6 +205,16 @@ export function hydrateMarkdown(container: HTMLElement, ctx: MarkdownContext): v
       el.classList.add('reves-embed-missing')
       el.textContent = 'Could not load this embed'
     })
+  })
+
+  // Pictures can be dragged to a property of the note
+  container.addEventListener('dragstart', (e) => {
+    const from = e.target as HTMLElement
+    const image = from instanceof HTMLImageElement ? from : from.matches?.(".reves-embed[data-kind='image']") ? from.querySelector('img') : null
+    if (!image) return
+    e.stopPropagation()
+    if (document.body.classList.contains('reves-resizing')) e.preventDefault()
+    else startImageDrag(e, image.src)
   })
 
   container.addEventListener('click', (e) => {
