@@ -17,7 +17,7 @@ const mix = (a: Rgb, b: Rgb, t: number): Rgb => a.map((v, i) => v + (b[i] - v) *
 type Palette = [bell: Rgb, core: Rgb, a: Rgb, b: Rgb, c: Rgb]
 
 function paletteOf(accent: string, cyber: boolean, light: boolean): Palette {
-  if (cyber) return [rgb('#f07cc0'), rgb('#ffe9b8'), rgb('#4fc3d9'), rgb('#9a5cf5'), rgb('#e8b264')]
+  if (cyber) return [rgb('#f07cc0'), rgb('#ff9ad4'), rgb('#b48cff'), rgb('#9a5cf5'), rgb('#e667c8')]
   const main = rgb(accent)
   const far = light ? rgb('#1a1c21') : rgb('#ffffff')
   return [main, mix(main, far, light ? 0.45 : 0.72), mix(main, far, 0.3), mix(main, rgb('#7b8291'), 0.35), mix(main, far, 0.5)]
@@ -76,7 +76,7 @@ function look(u: number, v: number, time: number, squeeze: number, bend: number,
 }
 
 /** Every character in every shade of every colour, ready to be stamped */
-function makeSheet(palette: Palette, light: boolean, ratio: number): HTMLCanvasElement {
+function makeSheet(palette: Palette, light: boolean, cyber: boolean, ratio: number): HTMLCanvasElement {
   const [w, h] = [Math.round(CELL_W * ratio), Math.round(CELL_H * ratio)]
   const sheet = document.createElement('canvas')
   sheet.width = w * SHADES
@@ -85,7 +85,7 @@ function makeSheet(palette: Palette, light: boolean, ratio: number): HTMLCanvasE
   ctx.font = `700 ${Math.round(h * 0.98)}px ${GLYPH_FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const [paper, bright]: Rgb[] = light ? [[255, 255, 255], [20, 22, 30]] : [[8, 6, 14], [255, 255, 255]]
+  const [paper, bright]: Rgb[] = light ? [[255, 255, 255], [20, 22, 30]] : [[8, 6, 14], cyber ? rgb('#ffc2ea') : [255, 255, 255]]
   palette.forEach((colour, row) => {
     for (let i = 0; i < SHADES; i++) {
       const strength = (i + 1) / SHADES
@@ -123,7 +123,7 @@ export function Jellyfish(): JSX.Element {
       const now = Math.min(2, window.devicePixelRatio || 1)
       if (ratio !== now || !sheet) {
         ratio = now
-        sheet = makeSheet(paletteOf(accent, cyber, light), light, ratio)
+        sheet = makeSheet(paletteOf(accent, cyber, light), light, cyber, ratio)
       }
       const [cw, ch] = [Math.round(CELL_W * ratio), Math.round(CELL_H * ratio)]
       const [pw, ph] = [Math.round(W * ratio), Math.round(H * ratio)]

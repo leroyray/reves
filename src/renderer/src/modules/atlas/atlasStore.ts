@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { AtlasAnswer, AtlasAnswers, AtlasEvent, AtlasRequest, Flight, Ship, Track } from '@shared/atlas'
 import { json2satrec, type SatRec } from 'satellite.js'
-import type { Country } from './geo'
+import type { Area, Borders, Country } from './geo'
 import { blend, WEATHER_POINTS, type HeatMap } from './weather'
 
 export type AtlasMode = 'map' | 'weather' | 'live'
@@ -36,6 +36,9 @@ interface AtlasState {
   look: AtlasLook
   unit: 'C' | 'F'
   layers: Record<FeedId, boolean>
+  borders: Borders
+  /** The disputed place under the pointer */
+  area: Area | null
   /** The country whose details are open */
   country: Country | null
   tab: 'overview' | 'notes'
@@ -55,7 +58,7 @@ interface AtlasState {
 }
 
 /** What stays the same the next time Rêves opens */
-const SAVED = ['mode', 'look', 'unit', 'layers'] as const
+const SAVED = ['mode', 'look', 'unit', 'layers', 'borders'] as const
 const saved = ((): Partial<AtlasState> => {
   try {
     const s = JSON.parse(localStorage.getItem('reves-atlas') ?? '{}')
@@ -63,6 +66,7 @@ const saved = ((): Partial<AtlasState> => {
       ...(['map', 'weather', 'live'].includes(s.mode) && { mode: s.mode }),
       ...(['satellite', 'lines', 'ascii'].includes(s.look) && { look: s.look }),
       ...(['C', 'F'].includes(s.unit) && { unit: s.unit }),
+      ...(['control', 'marked', 'india'].includes(s.borders) && { borders: s.borders }),
       ...(FEEDS.every((f) => typeof s.layers?.[f.id] === 'boolean') && { layers: s.layers })
     }
   } catch {
@@ -75,6 +79,8 @@ export const useAtlas = create<AtlasState>(() => ({
   look: 'satellite',
   unit: 'C',
   layers: { flights: true, ships: true, satellites: true, events: true },
+  borders: 'marked',
+  area: null,
   country: null,
   tab: 'overview',
   page: null,

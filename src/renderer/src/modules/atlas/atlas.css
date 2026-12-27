@@ -32,6 +32,11 @@
 .at-search li small { color: var(--fg-muted); }
 .at-none { color: var(--fg-subtle); }
 
+.at-area { position: absolute; z-index: 2; bottom: 14px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 120px); padding: 7px 12px; font-size: 12px; color: var(--fg-secondary); pointer-events: none; }
+.at-area b { margin-right: 6px; font-weight: 600; color: var(--fg-primary); }
+.at-root[data-mode='live'] .at-area, .at-root[data-mode='weather'] .at-area { bottom: 84px; }
+.at-root[data-country] .at-area { left: calc(50% - 185px); max-width: calc(100% - 500px); }
+
 .at-zoom { position: absolute; z-index: 2; right: 14px; bottom: 14px; display: flex; flex-direction: column; padding: 3px; }
 .at-zoom button, .at-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--fg-secondary); }
 .at-zoom button:hover, .at-icon:hover { background: var(--bg-hover); color: var(--fg-primary); }

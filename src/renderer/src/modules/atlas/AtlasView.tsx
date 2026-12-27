@@ -8,7 +8,7 @@ import { FEEDS, loadWeather, openCountry, refreshKeys, runFeed, SPACE_STATION, u
 import { useCountryNotes } from './countryNotes'
 import { CountryPage } from './CountryPage'
 import { CountryPanel } from './CountryPanel'
-import { CITIES, COUNTRIES, countryOf, flagOf } from './geo'
+import { CITIES, claimsOn, COUNTRIES, countryOf, countryOfCity, flagOf } from './geo'
 import { nextPass, satelliteAt, speedOf } from './tracking'
 import { legend } from './weather'
 import '@/modules/home/home.css'
@@ -35,7 +35,7 @@ function ago(time: number): string {
 }
 
 export function AtlasView(): JSX.Element {
-  const { mode, look, country, page, unit, weather } = useAtlas()
+  const { mode, look, country, page, unit, weather, area } = useAtlas()
   const layers = useAtlas((s) => s.layers)
   const cyber = useCyber()
   const { byCountry, noted } = useCountryNotes()
@@ -88,6 +88,7 @@ export function AtlasView(): JSX.Element {
         </label>
       </div>
 
+      {area && <p className="at-float at-area" role="status"><b>{area.name}</b> {claimsOn(area)}</p>}
       {mode === 'live' && <LiveHeader recentre={() => controls.current?.recentre()} />}
       {mode === 'live' && <FeedBar />}
       {mode === 'weather' && (
@@ -115,7 +116,7 @@ export function AtlasView(): JSX.Element {
 function PlaceSearch({ show }: { show: (place: { lat: number; lon: number }, zoom: number) => void }): JSX.Element {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
-  const { mode, flights, ships, satellites } = useAtlas()
+  const { mode, flights, ships, satellites, borders } = useAtlas()
   const words = query.trim().toLowerCase()
   const found = useMemo(() => {
     if (!words) return []
@@ -129,7 +130,8 @@ function PlaceSearch({ show }: { show: (place: { lat: number; lon: number }, zoo
     }
     for (const c of CITIES) {
       const rank = near(c.name)
-      if (rank < 9) list.push({ key: `${c.name}${c.lat}`, rank: rank + 0.5, name: c.name, detail: countryOf(c.country)?.name ?? '', flag: flagOf(c.country), go: () => { openCountry(null); show(c, 9) } })
+      const code = rank < 9 ? countryOfCity(c, borders) : ''
+      if (rank < 9) list.push({ key: `${c.name}${c.lat}`, rank: rank + 0.5, name: c.name, detail: countryOf(code)?.name ?? '', flag: flagOf(code), go: () => { openCountry(null); show(c, 9) } })
     }
     if (mode === 'live') {
       for (const [feed, items] of [['flights', flights], ['ships', ships], ['satellites', satellites]] as const) {
@@ -140,7 +142,7 @@ function PlaceSearch({ show }: { show: (place: { lat: number; lon: number }, zoo
       }
     }
     return list.sort((a, b) => a.rank - b.rank).slice(0, 9)
-  }, [words, mode, flights, ships, satellites, show])
+  }, [words, mode, flights, ships, satellites, borders, show])
   const pick = (i: number): void => {
     found[i]?.go()
     if (found[i]) setQuery('')

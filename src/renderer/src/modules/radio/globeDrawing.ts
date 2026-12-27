@@ -115,8 +115,11 @@ export function drawHalo(ctx: CanvasRenderingContext2D, { x, y, r }: View, ink: 
   ctx.globalAlpha = 1
 }
 
+/** For borders in dispute */
+export const DASH = [5, 4]
+
 /** The sphere, its grid and the coastlines, or other lines in their place. A solid globe hides its far side. */
-export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeInk, small: boolean, lines = COASTS, solid = false): void {
+export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeInk, small: boolean, lines = COASTS, solid = false, dashed: Vec[][] = []): void {
   const { x, y, r } = view
   const project = projector(view)
   const disc = new Path2D()
@@ -144,6 +147,11 @@ export function drawEarth(ctx: CanvasRenderingContext2D, view: View, ink: GlobeI
   stroke(grid.front, ink.accent, small ? 0.2 : 0.28, small ? 0.6 : 1)
   stroke(coast.front, ink.accent, 0.3, small ? 3 : 5)
   stroke(coast.front, ink.coast, 1, small ? 1 : 1.5)
+  if (dashed.length > 0) {
+    ctx.setLineDash(DASH)
+    stroke(trace(dashed, project).front, ink.coast, 1, 1.5)
+    ctx.setLineDash([])
+  }
   stroke(disc, ink.coast, 0.75, small ? 1 : 1.5)
   ctx.globalAlpha = 1
 }

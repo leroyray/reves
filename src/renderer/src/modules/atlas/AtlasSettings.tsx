@@ -3,14 +3,21 @@ import type { AtlasKeys } from '@shared/atlas'
 import { useAppStore } from '@/store/useAppStore'
 import { Header, SettingRow } from '../SettingsView'
 import { refreshKeys, useAtlas } from './atlasStore'
+import type { Borders } from './geo'
 
 const FIELD = 'w-56 px-2.5 py-1.5 rounded bg-bg-input border border-border-default text-xs text-fg-primary focus:border-accent focus:outline-none'
 const BUTTON = 'hm-btn'
+const BORDERS: Array<{ id: Borders; label: string; about: string }> = [
+  { id: 'marked', label: 'Marked as disputed', about: 'Disputed borders are dashed. Point at a disputed area to see who controls it and who claims it.' },
+  { id: 'control', label: 'Current control', about: 'Each area belongs to whoever controls it now, with no disputed borders marked.' },
+  { id: 'india', label: "India's official map", about: 'All of Jammu and Kashmir and Ladakh are part of India, as on maps published there. Disputed borders elsewhere are dashed.' }
+]
 
 export function AtlasSettings({ folders }: { folders: string[] }): JSX.Element {
   const folder = useAppStore((s) => s.config.settings.atlasFolder)
   const updateSettings = useAppStore((s) => s.updateSettings)
   const keys = useAtlas((s) => s.keys)
+  const borders = useAtlas((s) => s.borders)
   useEffect(() => {
     void refreshKeys().catch(() => {})
   }, [])
@@ -22,6 +29,11 @@ export function AtlasSettings({ folders }: { folders: string[] }): JSX.Element {
           <option value="">Main folder</option>
           {folder && !folders.includes(folder) && <option value={folder}>{folder} (new)</option>}
           {folders.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+      </SettingRow>
+      <SettingRow label="Disputed Borders" description={BORDERS.find((b) => b.id === borders)!.about}>
+        <select aria-label="Disputed borders" value={borders} onChange={(e) => useAtlas.setState({ borders: e.target.value as Borders, area: null })} className={FIELD}>
+          {BORDERS.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
         </select>
       </SettingRow>
       <Keys

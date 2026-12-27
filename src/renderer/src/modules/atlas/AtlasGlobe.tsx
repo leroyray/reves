@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { AtlasEvent, EventKind, Flight, Ship } from '@shared/atlas'
 import { createAsciiEarth, type EarthColours } from '@/modules/radio/asciiEarth'
-import { angle, between, drawEarth, drawHalo, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
+import { angle, between, drawEarth, DASH, drawHalo, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
 import { useAppStore } from '@/store/useAppStore'
 import { noise, useAccent, useCyber, wantsStillness } from '@/theme/cyber'
 import { ask, openCountry, useAtlas, type FeedId, type Followed, type Sat } from './atlasStore'
-import { CITIES, coarseMap, CONTINENTS, COUNTRIES, countryOf, fineMap, loadFineMap, OCEANS, shapeAt, shapeOf, WEATHER_CITIES, zoomFor, type City, type Country, type Shape } from './geo'
+import { areaAt, CITIES, coarseMap, CONTINENTS, COUNTRIES, countryOf, fineMap, loadFineMap, OCEANS, shapeAt, shapeOf, WEATHER_CITIES, zoomFor, type Area, type City, type Country, type Shape } from './geo'
 import { createSkin, type Skin } from './skin'
 import { flightAt, lifted, orbitOf, satelliteAt } from './tracking'
 import { cityVec, drawSky, heatAt, heatColour, heatImage, skyOf } from './weather'
@@ -350,25 +350,31 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
         ctx.globalAlpha = 1
       }
 
-      // Borders and coasts
+      // Borders and coasts, except islands too small to see
       const map = (v.r * RAD > 9 ? fineMap() : null) ?? coarseMap()
-      const lines = map.lines.filter((l) => isNear(l.middle, l.reach)).map((l) => l.points)
-      if (s.look === 'lines' || (isPhoto && !showsPhoto && !heat)) drawEarth(ctx, v, isPhoto ? { ...ink, accent: '#6aa9ff', coast: '#b9d6ff' } : ink, false, lines, m.zoom > 1.6)
+      const lines = map.lines.filter((l) => l.reach * v.r > 1.5 && isNear(l.middle, l.reach) && l.style[s.borders] !== 'none')
+      const dashed = lines.filter((l) => l.style[s.borders] === 'dashed').map((l) => l.points)
+      const solid = lines.filter((l) => l.style[s.borders] === 'line').map((l) => l.points)
+      if (s.look === 'lines' || (isPhoto && !showsPhoto && !heat)) drawEarth(ctx, v, isPhoto ? { ...ink, accent: '#6aa9ff', coast: '#b9d6ff' } : ink, false, solid, m.zoom > 1.6, dashed)
       else {
         if (s.look === 'ascii') {
           drawHalo(ctx, v, ink)
           asciiEarth(ctx, { view: v, width, height, dpr: ratio, colours: earthColours(s.accent, text, s.cyber), small: false, time: still ? 0 : now / 1000, colourAt: heat ? (lat, lon) => heatColour(heatAt(heat, { lat, lon }), neon) : undefined })
         }
-        const { front } = trace(lines, project)
         ctx.lineJoin = 'round'
-        ctx.strokeStyle = s.look === 'ascii' ? edge : '#000000'
-        ctx.globalAlpha = s.look === 'ascii' ? 0.75 : 0.25
-        ctx.lineWidth = s.look === 'ascii' ? 3 : 2.4
-        ctx.stroke(front)
-        ctx.strokeStyle = s.look === 'ascii' ? ink.coast : '#ffffff'
-        ctx.globalAlpha = s.look === 'ascii' ? 0.9 : 0.78
-        ctx.lineWidth = Math.min(1.5, 0.75 + m.zoom * 0.08)
-        ctx.stroke(front)
+        for (const [paths, dash] of [[solid, []], [dashed, DASH]] as const) {
+          const { front } = trace(paths, project)
+          ctx.setLineDash(dash as number[])
+          ctx.strokeStyle = s.look === 'ascii' ? edge : '#000000'
+          ctx.globalAlpha = s.look === 'ascii' ? 0.75 : 0.25
+          ctx.lineWidth = s.look === 'ascii' ? 3 : 2.4
+          ctx.stroke(front)
+          ctx.strokeStyle = s.look === 'ascii' ? ink.coast : '#ffffff'
+          ctx.globalAlpha = s.look === 'ascii' ? 0.9 : 0.78
+          ctx.lineWidth = Math.min(1.5, 0.75 + m.zoom * 0.08)
+          ctx.stroke(front)
+        }
+        ctx.setLineDash([])
         ctx.globalAlpha = 1
       }
 
@@ -387,7 +393,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
         ctx.stroke(path)
         ctx.restore()
       }
-      const open = s.country && shapeOf(s.country.code)
+      const open = s.country && shapeOf(s.country.code, s.borders)
       if (open) glow(open, 0.75)
       if (hover && now - hover.since >= HOVER_MS && !glows.has(hover.shape.name)) glows.set(hover.shape.name, { shape: hover.shape, alpha: 0 })
       for (const [name, g] of glows) {
@@ -767,7 +773,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
     /** The country there, or a small one close by that is hard to hit */
     const countryAt = (px: number, py: number): Country | null => {
       const place = placeAt(px, py)
-      const hit = (place && shapeAt(place)?.country) ?? null
+      const hit = (place && shapeAt(place, scene.current.borders)?.country) ?? null
       if (hit || !place) return hit
       const project = projector(view())
       let near = 20
@@ -792,6 +798,9 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       hover = shape && { shape, since: performance.now() }
       start()
     }
+    const setArea = (area: Area | null): void => {
+      if (useAtlas.getState().area?.name !== area?.name) useAtlas.setState({ area })
+    }
     const down = (e: PointerEvent): void => {
       if (e.button !== 0) return
       canvas.setPointerCapture(e.pointerId)
@@ -801,14 +810,15 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       m.inside = true
       if (!drag) {
         const place = placeAt(...local(e))
-        const shape = place && shapeAt(place)
-        setHover(shape)
+        setHover(place && shapeAt(place, scene.current.borders))
+        setArea(place && areaAt(place, scene.current.borders))
         canvas.style.cursor = countryAt(...local(e)) || pick(...local(e)) ? 'pointer' : ''
         return
       }
       const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y]
       if (!drag.moved && Math.hypot(dx, dy) < 4) return
       setHover(null)
+      setArea(null)
       const turn = 1 / (view().r * RAD)
       m.center = { lat: Math.max(-88, Math.min(88, m.center.lat + dy * turn)), lon: ((m.center.lon - (dx * turn) / Math.max(0.25, Math.cos(m.center.lat * RAD)) + 540) % 360) - 180 }
       m.goal = null
@@ -832,6 +842,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
     const leave = (): void => {
       m.inside = false
       setHover(null)
+      setArea(null)
       start()
     }
     const setZoom = (zoom: number): number => (m.zoom = Math.max(1, Math.min(MAX_ZOOM, zoom)))
