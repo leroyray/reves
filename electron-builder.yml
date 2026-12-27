@@ -1,0 +1,31 @@
+appId: com.reves.app
+productName: Rêves
+directories:
+  buildResources: build
+  output: release
+# The interface is already bundled into out/, so only what the main process loads is kept
+files:
+  - out/**
+  - package.json
+  - '!node_modules/{lucide-react,katex,react,react-dom,react-grid-layout,react-resizable-panels,markdown-it,satellite.js,d3-force,zustand}/**'
+  - '!node_modules/{@codemirror,@lezer}/**'
+  - '!node_modules/pdfjs-dist/{build,web,image_decoders,types}/**'
+  - '!**/*.map'
+electronLanguages: [en-US, fr]
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+  icon: build/icon.png
+  executableName: Reves
+  artifactName: Reves-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  # Notes and settings stay when the app is removed
+  deleteAppDataOnUninstall: false
+  artifactName: Reves-Setup-${version}.${ext}
+publish: null
