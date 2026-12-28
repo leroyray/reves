@@ -25,6 +25,9 @@ const MIME_TYPES: Record<string, string> = {
   '.mov': 'video/mp4',
   '.mkv': 'video/x-matroska',
   '.ogv': 'video/ogg',
+  '.oga': 'audio/ogg',
+  '.m4v': 'video/mp4',
+  '.css': 'text/css', // Style sheets that flashcards bring along
   '.pdf': 'application/pdf'
 }
 

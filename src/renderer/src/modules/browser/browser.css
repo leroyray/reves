@@ -161,3 +161,23 @@
 .web-history li:is(:hover, :focus-within) > button:last-child { opacity: 1; }
 .web-history-list > .web-clear { margin: 6px 12px; }
 [data-cyberpunk] :is(.web-search, .web-search > button, .web-tiles > button, .web-tiles i, .web-tiles span, .web-start-history, .web-folder, .web-folder > button, .web-history > input) { border-radius: 0; }
+
+.web-guard-wrap { flex: none; }
+.web-guard-button { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--fg-muted); }
+.web-guard-button[data-on='true'] { color: var(--accent); }
+.web-guard-button:hover { background: var(--bg-hover); }
+.web-guard-button span { color: var(--fg-secondary); }
+.web-guard-button[data-broken='true'] span { color: var(--status-danger); }
+.web-guard { position: fixed; z-index: 50; width: 290px; padding: 6px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-elevated); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); font-size: 12px; color: var(--fg-primary); }
+.web-guard p { margin: 0; padding: 7px 9px 9px; }
+.web-guard strong { display: block; font-size: 13px; font-weight: 600; }
+.web-guard small { display: block; margin-top: 2px; font-size: 11px; line-height: 1.45; color: var(--fg-muted); }
+.web-guard > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px; border-top: 1px solid var(--border-subtle); }
+.web-guard > div > span { min-width: 0; overflow-wrap: anywhere; }
+.web-guard > div > button { flex: none; }
+.web-guard > button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-top: 1px solid var(--border-subtle); color: var(--fg-secondary); }
+.web-guard > button:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.web-proxy { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 14px; border-bottom: 1px solid var(--border-subtle); }
+.web-proxy > div { display: flex; align-items: center; gap: 8px; }
+.web-proxy p { flex: 1; margin: 0; line-height: 1.5; color: var(--fg-muted); }
+[data-cyberpunk] :is(.web-guard, .web-guard-button, .web-guard > button) { border-radius: 0; }

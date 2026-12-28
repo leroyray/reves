@@ -8,8 +8,11 @@ import { WatcherService } from './services/watcherService'
 import { IndexService } from './services/indexService'
 import { isOwnRequest, serveLocalFile } from './services/mediaProtocol'
 import { serveRadioStream } from './services/radioService'
+import { setUpGuard } from './services/webGuard'
 import { allowWebPages, sendWebEvent, setUpWebSession } from './services/browserService'
 import { RADIO_HOST } from '@shared/radio'
+import { FLASHCARDS_HOST } from '@shared/flashcards'
+import { serveCardMedia } from './services/flashcardService'
 import { registerIpcHandlers } from './ipc/registerHandlers'
 
 // Register custom local-file protocol before app is ready
@@ -192,6 +195,9 @@ if (!gotSingleInstanceLock) {
       try {
         const parsed = new URL(request.url)
         if (parsed.host === RADIO_HOST) return serveRadioStream(parsed.searchParams.get('url') ?? '')
+        if (parsed.host === FLASHCARDS_HOST) {
+          return serveCardMedia(parsed, request, (id) => configService.getConfig().workspaces.find((w) => w.id === id)?.path)
+        }
         const rawPath = parsed.searchParams.get('path') ?? ''
         if (!rawPath) {
           return new Response('Missing file path', { status: 400 })
@@ -216,6 +222,7 @@ if (!gotSingleInstanceLock) {
     })
 
     setUpWebSession(configService.getSettings(), tellBrowser)
+    await setUpGuard(tellBrowser)
 
     registerIpcHandlers(
       () => mainWindow,

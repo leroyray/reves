@@ -5,6 +5,7 @@ import { useAppStore } from '@/store/useAppStore'
 import { findTabLocation, getAllLeafPanes } from '@/utils/layoutTree'
 import { loadDownloads, receiveDownload, useDownloads } from './DownloadsPanel'
 import { loadSites } from './SiteAccess'
+import { loadGuard, useGuard } from './WebGuard'
 import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, views } from './browserStore'
 
 /**
@@ -20,10 +21,15 @@ export function WebLayer(): JSX.Element {
     void useBrowser.getState().load()
     void loadDownloads()
     void loadSites()
+    void loadGuard()
     return window.reves.browser?.onEvent((event) => {
       const app = useAppStore.getState()
       if (event.type === 'notice') {
         app.notify(event.text, event.tone)
+        return
+      }
+      if (event.type === 'guard') {
+        useGuard.setState({ guard: event.guard })
         return
       }
       if (event.type === 'download') {
@@ -41,6 +47,10 @@ export function WebLayer(): JSX.Element {
       }
       if (event.type === 'ask') {
         setPage(tabId, { ask: event.ask })
+        return
+      }
+      if (event.type === 'blocked') {
+        setPage(tabId, { blocked: event.count })
         return
       }
       if (event.type === 'open') {

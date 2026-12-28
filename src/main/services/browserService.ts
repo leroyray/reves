@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/channels'
 import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type Download, type SearchEngine, type WebEvent } from '@shared/browser'
 import type { AppSettings } from '@shared/types'
+import { guardPage } from './webGuard'
 import { loadSites, mayUse, requestSenses } from './sitePermissions'
 
 /* ---- Saved bookmarks, history and choices ---- */
@@ -218,6 +219,7 @@ export function allowWebPages(win: BrowserWindow, getSettings: () => AppSettings
 
   win.webContents.on('did-attach-webview', (_event, contents) => {
     const from = contents.id
+    guardPage(contents)
 
     let opened: number[] = []
     contents.setWindowOpenHandler(({ url, disposition }) => {

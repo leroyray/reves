@@ -23,6 +23,7 @@ import { DEFAULT_DATE_FORMAT, DEFAULT_TIME_FORMAT, formatDate } from '@/utils/te
 import { SEARCH_ENGINES, type SearchEngine } from '@shared/browser'
 import { useBrowser } from './browser/browserStore'
 import { loadSites, useSites } from './browser/SiteAccess'
+import { GuardSettings } from './browser/WebGuard'
 import { HotkeySettings } from './HotkeySettings'
 
 type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'atlas' | 'browser' | 'hotkeys' | 'snippets' | 'about'
@@ -46,8 +47,25 @@ const UI_THEMES: Array<{ id: UiTheme; label: string; description: string }> = [
   { id: 'cyberpunk', label: 'Cyberpunk', description: 'Glowing characters in purple and pink' }
 ]
 
+let wanted: SettingsSection | null = null
+/** Opens Settings at one of its sections */
+export function showSettings(section: SettingsSection): void {
+  wanted = section
+  useAppStore.getState().openModule('settings')
+  window.dispatchEvent(new Event('reves-settings-section'))
+}
+
 export function SettingsView(): JSX.Element {
-  const [section, setSection] = useState<SettingsSection>('appearance')
+  const [section, setSection] = useState<SettingsSection>(() => wanted ?? 'appearance')
+  useEffect(() => {
+    const go = (): void => {
+      if (wanted) setSection(wanted)
+      wanted = null
+    }
+    go()
+    window.addEventListener('reves-settings-section', go)
+    return () => window.removeEventListener('reves-settings-section', go)
+  }, [])
 
   const settings = useAppStore((s) => s.config.settings)
   const workspaces = useAppStore((s) => s.config.workspaces)
@@ -763,6 +781,8 @@ export function SettingsView(): JSX.Element {
                 </button>
               </SettingRow>
 
+              <GuardSettings />
+
               <SettingRow
                 label="Camera and Microphone"
                 description={`Websites ask before they use them. ${siteCount === 1 ? 'Your answer for 1 website is' : `Your answers for ${siteCount} websites are`} remembered.`}
@@ -946,14 +966,26 @@ export function SettingRow({
   )
 }
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (val: boolean) => void }): JSX.Element {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled
+}: {
+  checked: boolean
+  onChange: (val: boolean) => void
+  label?: string
+  disabled?: boolean
+}): JSX.Element {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative w-9 h-5 rounded-full transition-colors ${
+      className={`relative w-9 h-5 rounded-full transition-colors disabled:opacity-40 ${
         checked ? 'bg-accent' : 'bg-bg-active border border-border-default'
       }`}
     >

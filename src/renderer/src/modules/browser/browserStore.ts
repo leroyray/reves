@@ -80,10 +80,12 @@ export interface PageState {
   found: { at: number; total: number } | null
   /** The website is asking for the camera or microphone */
   ask: SiteQuestion | null
+  /** How many ads and trackers were blocked on it */
+  blocked: number
   /** The page that was open before going to the homepage */
   left: string | null
 }
-const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null, ask: null, left: null }
+const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null, ask: null, blocked: 0, left: null }
 
 export interface Place {
   x: number

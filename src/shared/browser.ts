@@ -85,6 +85,35 @@ export interface SiteQuestion {
   senses: Sense[]
 }
 
+export type ProxyKind = 'https' | 'http' | 'socks5'
+/** Lost: the settings were damaged, so pages stay closed until the user chooses again */
+export type ProxyState = 'off' | 'checking' | 'working' | 'refused' | 'failed' | 'lost'
+interface ProxyServer {
+  kind: ProxyKind
+  host: string
+  port: number
+  user: string
+}
+
+/** Ad blocking and the proxy. The proxy's password never leaves the main process. */
+export interface WebGuard {
+  blockAds: boolean
+  /** Names of the websites where ads are not blocked */
+  allowed: string[]
+  lists: { state: 'none' | 'loading' | 'ready' | 'failed'; updated: number | null }
+  proxy: ProxyServer & { on: boolean; hasPassword: boolean; state: ProxyState }
+  /** The saved choices could not be read, so these are new */
+  damaged: boolean
+}
+export interface GuardChange {
+  blockAds?: boolean
+  site?: { name: string; block: boolean }
+  blockEverywhere?: true
+  /** Without a password, the saved one stays as long as the server is the same */
+  proxy?: ProxyServer & { password?: string }
+  proxyOn?: boolean
+}
+
 /** What happens in a page and concerns the app. `from` is the page's web contents id. */
 export type WebEvent =
   | { type: 'open'; from: number; url: string; background: boolean }
@@ -93,6 +122,8 @@ export type WebEvent =
   | { type: 'ask'; from: number; ask: SiteQuestion | null }
   | { type: 'download'; item: Download }
   | { type: 'download-gone'; id: number }
+  | { type: 'blocked'; from: number; count: number }
+  | { type: 'guard'; guard: WebGuard }
   | { type: 'notice'; text: string; tone: 'info' | 'success' | 'error' }
 
 export const isWebUrl = (url: string): boolean => {
@@ -102,6 +133,9 @@ export const isWebUrl = (url: string): boolean => {
     return false
   }
 }
+
+/** How a website is called in lists of websites */
+export const siteName = (url: string): string => new URL(url).hostname.replace(/^www\./, '')
 
 /** The address someone typed, or null when it reads like a search */
 export function typedAddress(input: string): string | null {

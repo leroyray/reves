@@ -9,6 +9,8 @@ import { DownloadsButton, DownloadsPanel } from './DownloadsPanel'
 import { HistoryButton, HistoryPanel } from './HistoryPanel'
 import { NotesPanel } from './NotesPanel'
 import { AskBanner, SiteButton } from './SiteAccess'
+import { GuardButton } from './WebGuard'
+import { showSettings } from '../SettingsView'
 import { StartPage } from './StartPage'
 import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
 import './browser.css'
@@ -93,6 +95,7 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       </button>
       <AddressBar tabId={tab.id} url={url} />
       <SiteButton url={url} />
+      <GuardButton tabId={tab.id} url={url} />
       <button type="button" aria-label={star} title={star} aria-pressed={saved} disabled={!url} onClick={() => useBrowser.getState().toggleBookmark({ title: tab.title, url })}>
         <Star />
       </button>
@@ -119,6 +122,7 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
   const [stay, setStay] = useState(false)
   const url = tab.url ?? ''
   const blocked = isGoogleSignIn(url) && !stay
+  const isProxyError = /PROXY|TUNNEL|SOCKS/.test(error ?? '')
 
   // Tells WebLayer where the page goes. Moving without changing size happens too, so after every change.
   const measure = (): void => {
@@ -163,10 +167,11 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
           error && (
             <div className="web-blank" role="alert">
               <h2>This page could not be shown</h2>
-              <p>{error === 'This page stopped working' ? error : `${hostOf(url)} did not answer, or the address is wrong.`}</p>
+              <p>{error === 'This page stopped working' ? error : isProxyError ? 'The proxy did not answer or refused the connection.' : `${hostOf(url)} did not answer, or the address is wrong.`}</p>
               <small>{error}</small>
               <div>
                 <button type="button" className="hm-btn hm-btn-main" onClick={() => reload(tab.id)}>Try again</button>
+                {isProxyError && <button type="button" className="hm-btn" onClick={() => showSettings('browser')}>Proxy settings</button>}
                 <button type="button" className="hm-btn" onClick={() => openInNormalBrowser(url)}>Open in normal browser</button>
               </div>
             </div>

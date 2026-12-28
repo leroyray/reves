@@ -15,7 +15,9 @@ import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
 import { DashboardService, getDeviceLocation } from '../services/dashboardService'
 import { getAtlas, saveAtlasKeys } from '../services/atlasService'
+import { addCardMedia, callFlashcards, cardMediaPath, exportDeck, importDeck } from '../services/flashcardService'
 import { loadRadio, saveRadio } from '../services/radioService'
+import { changeGuard, checkProxy, guardState, updateLists } from '../services/webGuard'
 import { actOnDownload, listDownloads, loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
 import { answerSite, forgetSites, listSites, setSite } from '../services/sitePermissions'
 
@@ -470,6 +472,44 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.RADIO_LOAD, async () => wrap(loadRadio))
   ipcMain.handle(IPC_CHANNELS.RADIO_SAVE, async (_e, data: unknown) => wrap(async () => saveRadio(data)))
 
+  // Flashcards
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_CALL, async (_e, call: unknown, args: unknown) => wrap(() => callFlashcards(requireActiveRoot(), call, args)))
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_PICK, async () => {
+    const result = await dialog.showOpenDialog(getWindow() ?? undefined!, {
+      title: 'Import an Anki deck',
+      properties: ['openFile'],
+      filters: [{ name: 'Anki decks', extensions: ['apkg', 'colpkg'] }]
+    })
+    return result.canceled || !result.filePaths[0] ? { ok: false, cancelled: true } : { ok: true, data: result.filePaths[0] }
+  })
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_IMPORT, async (_e, file: unknown, progress: unknown) =>
+    wrap(() => importDeck(requireActiveRoot(), z.string().regex(/\.(apkg|colpkg)$/i).parse(file), z.boolean().parse(progress)))
+  )
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_EXPORT, async (_e, raw: unknown, name: unknown) => {
+    const choice = z.object({ deckId: z.number().int().nullable(), progress: z.boolean(), media: z.boolean() }).parse(raw)
+    const suggested = z.string().max(500).parse(name).replace(/::/g, ' - ').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 100)
+    const root = requireActiveRoot()
+    const result = await dialog.showSaveDialog(getWindow() ?? undefined!, {
+      title: 'Export flashcards',
+      defaultPath: path.join(app.getPath('documents'), `${suggested || 'Flashcards'}.apkg`),
+      filters: [{ name: 'Anki deck', extensions: ['apkg'] }]
+    })
+    if (result.canceled || !result.filePath) return { ok: false, cancelled: true }
+    return wrap(async () => ({ ...(await exportDeck(root, result.filePath, choice)), file: result.filePath }))
+  })
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_ADD_MEDIA, async (_e, name: unknown, source: unknown) =>
+    wrap(() => addCardMedia(requireActiveRoot(), z.string().min(1).max(300).parse(name), z.union([z.string().min(1), z.instanceof(Uint8Array)]).parse(source)))
+  )
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_OPEN_MEDIA, async (_e, name: unknown) =>
+    wrap(async () => {
+      const file = cardMediaPath(requireActiveRoot(), z.string().parse(name))
+      // Files come from other people's decks: only sound and video may be handed to another program
+      if (!file || !/\.(mp3|wav|flac|ogg|oga|opus|m4a|aac|wma|aiff?|amr|3gpp?|spx|mp2|mp4|m4v|webm|mkv|mov|ogv|avi|mpe?g|flv)$/i.test(file)) throw new Error('This file cannot be opened.')
+      const problem = await shell.openPath(file)
+      if (problem) throw new Error(problem)
+    })
+  )
+
   // Web browser
   ipcMain.handle(IPC_CHANNELS.BROWSER_LOAD, async () => wrap(loadBrowser))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SAVE, async (_e, data: unknown) => wrap(async () => saveBrowser(data)))
@@ -482,6 +522,10 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.BROWSER_ANSWER, async (_e, id: unknown, to: unknown) =>
     wrap(async () => answerSite(z.number().int().parse(id), z.enum(['allow', 'block']).nullable().parse(to)))
   )
+  ipcMain.handle(IPC_CHANNELS.BROWSER_GUARD, async () => wrap(async () => guardState()))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_GUARD_SET, async (_e, change: unknown) => wrap(async () => changeGuard(change)))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_LISTS_UPDATE, async () => wrap(updateLists))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_PROXY_CHECK, async () => wrap(checkProxy))
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOADS, async () => wrap(listDownloads))
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, async (e, id: unknown, action: unknown) =>
     wrap(async () => actOnDownload(z.number().int().parse(id), z.enum(['show', 'cancel', 'remove', 'drag']).parse(action), e.sender))

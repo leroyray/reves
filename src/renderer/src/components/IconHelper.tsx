@@ -8,6 +8,7 @@ import {
   FileImage,
   FileText,
   FileVideo,
+  GalleryVerticalEnd,
   Globe,
   Home,
   Music,
@@ -40,6 +41,8 @@ export function ModuleIcon({
       return <Globe className={className} />
     case 'browser':
       return <Compass className={className} />
+    case 'flashcards':
+      return <GalleryVerticalEnd className={className} />
     case 'settings':
       return <Settings className={className} />
     default:

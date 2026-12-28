@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AtlasAnswer, AtlasAnswers, AtlasKeys, AtlasRequest } from '@shared/atlas'
+import type { ExportChoice, FlashcardCall, FlashcardCalls, ImportResult } from '@shared/flashcards'
 import type { RadioData } from '@shared/radio'
-import type { BrowserData, Download, Sense, SiteChoices, WebEvent } from '@shared/browser'
+import type { BrowserData, Download, GuardChange, Sense, SiteChoices, WebEvent, WebGuard } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
 import type { SongNote } from '@shared/music'
 import type {
@@ -147,6 +148,16 @@ export interface RevesAPI {
     get: <K extends AtlasRequest['kind']>(request: Extract<AtlasRequest, { kind: K }>) => Promise<OperationResult<AtlasAnswer<AtlasAnswers[K]>>>
     saveKeys: (keys: AtlasKeys) => Promise<OperationResult<void>>
   }
+  flashcards: {
+    call: <K extends FlashcardCall>(call: K, ...args: Parameters<FlashcardCalls[K]>) => Promise<OperationResult<ReturnType<FlashcardCalls[K]>>>
+    pickPackage: () => Promise<OperationResult<string>>
+    pathOf: (file: File) => string
+    importPackage: (file: string, progress: boolean) => Promise<OperationResult<ImportResult>>
+    exportPackage: (choice: ExportChoice, name: string) => Promise<OperationResult<{ notes: number; cards: number; missing: string[]; file: string }>>
+    /** Copies a picture or sound into the media folder, and gives back its name there */
+    addMedia: (name: string, file: File | Blob) => Promise<OperationResult<string>>
+    openMedia: (name: string) => Promise<OperationResult<void>>
+  }
   radio: {
     load: () => Promise<OperationResult<{ data: RadioData; damaged: boolean }>>
     save: (data: RadioData) => Promise<OperationResult<void>>
@@ -164,6 +175,11 @@ export interface RevesAPI {
     forgetSites: () => Promise<OperationResult<void>>
     /** Answers a website that asked. `null` refuses once. */
     answer: (id: number, to: 'allow' | 'block' | null) => Promise<OperationResult<void>>
+    /** Ad blocking and the proxy */
+    guard: () => Promise<OperationResult<WebGuard>>
+    setGuard: (change: GuardChange) => Promise<OperationResult<WebGuard>>
+    updateLists: () => Promise<OperationResult<void>>
+    checkProxy: () => Promise<OperationResult<WebGuard>>
     downloads: () => Promise<OperationResult<Download[]>>
     /** Dragging starts a drag that every program accepts */
     download: (id: number, action: 'show' | 'cancel' | 'remove' | 'drag') => Promise<OperationResult<void>>
@@ -291,6 +307,20 @@ const api: RevesAPI = {
     get: (request) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_GET, request),
     saveKeys: (keys) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_SAVE_KEYS, keys)
   },
+  flashcards: {
+    call: (call, ...args) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_CALL, call, args),
+    pickPackage: () => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_PICK),
+    pathOf: (file) => webUtils.getPathForFile(file),
+    importPackage: (file, progress) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_IMPORT, file, progress),
+    exportPackage: (choice, name) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_EXPORT, choice, name),
+    addMedia: async (name, file) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.FLASHCARDS_ADD_MEDIA,
+        name,
+        (file instanceof File && webUtils.getPathForFile(file)) || new Uint8Array(await file.arrayBuffer())
+      ),
+    openMedia: (name) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_OPEN_MEDIA, name)
+  },
   radio: {
     load: () => ipcRenderer.invoke(IPC_CHANNELS.RADIO_LOAD),
     save: (data) => ipcRenderer.invoke(IPC_CHANNELS.RADIO_SAVE, data)
@@ -303,6 +333,10 @@ const api: RevesAPI = {
     setSite: (origin, senses, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITE_SET, origin, senses, to),
     forgetSites: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITES_FORGET),
     answer: (id, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ANSWER, id, to),
+    guard: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GUARD),
+    setGuard: (change) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GUARD_SET, change),
+    updateLists: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_LISTS_UPDATE),
+    checkProxy: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_PROXY_CHECK),
     downloads: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOADS),
     download: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, id, action),
     selection: (id) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SELECTION, id),

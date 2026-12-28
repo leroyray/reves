@@ -6,6 +6,7 @@ export type ModuleId =
   | 'radio'
   | 'atlas'
   | 'browser'
+  | 'flashcards'
   | 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -348,6 +349,13 @@ export const MODULES: ModuleDefinition[] = [
     description: 'Websites in tabs, with a note beside them.',
     phase: 5,
     shortcut: 'Ctrl+7'
+  },
+  {
+    id: 'flashcards',
+    label: 'Flashcards',
+    description: 'Decks of cards, shown again just before you would forget them.',
+    phase: 5,
+    shortcut: 'Ctrl+8'
   },
   {
     id: 'settings',
