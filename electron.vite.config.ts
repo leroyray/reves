@@ -13,6 +13,12 @@ export default defineConfig({
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        // The app's window, and the web pages in it
+        input: { index: resolve('src/preload/index.ts'), webPage: resolve('src/preload/webPage.ts') }
+      }
+    },
     resolve: {
       alias: {
         '@shared': resolve('src/shared')

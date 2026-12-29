@@ -1,3 +1,5 @@
+import type { LoginMenu, LoginMenuKey, LoginOffer, Passwords } from './passwords'
+
 /** Websites keep their sign-ins here, apart from the app itself */
 export const WEB_PARTITION = 'persist:web'
 
@@ -93,6 +95,11 @@ export type WebEvent =
   | { type: 'ask'; from: number; ask: SiteQuestion | null }
   | { type: 'download'; item: Download }
   | { type: 'download-gone'; id: number }
+  /** Saved logins for the field the user is in, or null to close them */
+  | { type: 'logins'; from: number; menu: LoginMenu | null }
+  | { type: 'login-key'; from: number; key: LoginMenuKey }
+  | { type: 'offer'; from: number; offer: LoginOffer | null }
+  | { type: 'passwords'; passwords: Passwords }
   | { type: 'notice'; text: string; tone: 'info' | 'success' | 'error' }
 
 export const isWebUrl = (url: string): boolean => {

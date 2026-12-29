@@ -17,6 +17,7 @@ import { DashboardService, getDeviceLocation } from '../services/dashboardServic
 import { getAtlas, saveAtlasKeys } from '../services/atlasService'
 import { loadRadio, saveRadio } from '../services/radioService'
 import { actOnDownload, listDownloads, loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
+import { allowSaving, answerOffer, copyPassword, editLogin, fillLogin, listPasswords, removeLogin, revealPassword, switchPasswords } from '../services/passwordService'
 import { answerSite, forgetSites, listSites, setSite } from '../services/sitePermissions'
 
 const SettingsPatchSchema = z
@@ -490,6 +491,28 @@ export function registerIpcHandlers(
     wrap(async () => fileService.importFiles(requireActiveRoot(), z.string().min(1).parse(targetDir), z.array(z.string().min(1)).max(1000).parse(sources)))
   )
   ipcMain.handle(IPC_CHANNELS.BROWSER_SELECTION, async (_e, id: unknown) => wrap(async () => selectedText(z.number().int().parse(id))))
+
+  // Saved logins. Only the app's own window may ask, never a website.
+  const forApp = <T>(channel: string, run: (...args: unknown[]) => Promise<T>): void =>
+    ipcMain.handle(channel, async (e, ...args: unknown[]) =>
+      wrap(async () => {
+        const win = getWindow()
+        if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Not allowed.')
+        return run(...args)
+      })
+    )
+  const loginId = z.string().min(1).max(100)
+  forApp(IPC_CHANNELS.PASSWORDS_LIST, listPasswords)
+  forApp(IPC_CHANNELS.PASSWORDS_SWITCH, async (on) => switchPasswords(z.boolean().parse(on)))
+  forApp(IPC_CHANNELS.PASSWORDS_FILL, async (page, id) => fillLogin(z.number().int().parse(page), loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_OFFER, async (id, answer) => answerOffer(z.number().int().parse(id), z.enum(['save', 'never', 'no']).parse(answer)))
+  forApp(IPC_CHANNELS.PASSWORDS_REVEAL, async (id) => revealPassword(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_COPY, async (id) => copyPassword(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_EDIT, async (id, to) =>
+    editLogin(loginId.parse(id), z.object({ user: z.string().trim().max(500), password: z.string().max(2000).optional() }).parse(to))
+  )
+  forApp(IPC_CHANNELS.PASSWORDS_REMOVE, async (id) => removeLogin(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_ALLOW, async (site) => allowSaving(z.string().max(300).parse(site)))
 
   // Knowledge Index, Links, Search & Graph (Phase 2)
   ipcMain.handle(IPC_CHANNELS.INDEX_SEARCH_ALL, async (_e, query: unknown, limit?: unknown) =>
