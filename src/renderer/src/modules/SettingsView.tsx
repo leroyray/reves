@@ -24,6 +24,7 @@ import { SEARCH_ENGINES, type SearchEngine } from '@shared/browser'
 import { useBrowser } from './browser/browserStore'
 import { loadSites, useSites } from './browser/SiteAccess'
 import { GuardSettings } from './browser/WebGuard'
+import { PasswordSettings } from './browser/Passwords'
 import { HotkeySettings } from './HotkeySettings'
 
 type SettingsSection = 'appearance' | 'workspaces' | 'files' | 'home' | 'templates' | 'atlas' | 'browser' | 'hotkeys' | 'snippets' | 'about'
@@ -806,6 +807,8 @@ export function SettingsView(): JSX.Element {
                   Sign out
                 </button>
               </SettingRow>
+
+              <PasswordSettings />
             </>
           )}
 

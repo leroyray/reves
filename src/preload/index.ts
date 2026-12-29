@@ -4,6 +4,7 @@ import type { ExportChoice, FlashcardCall, FlashcardCalls, ImportResult } from '
 import type { RadioData } from '@shared/radio'
 import type { BrowserData, Download, GuardChange, Sense, SiteChoices, WebEvent, WebGuard } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
+import type { Passwords } from '@shared/passwords'
 import type { SongNote } from '@shared/music'
 import type {
   AppConfig,
@@ -185,6 +186,21 @@ export interface RevesAPI {
     download: (id: number, action: 'show' | 'cancel' | 'remove' | 'drag') => Promise<OperationResult<void>>
     onEvent: (cb: (event: WebEvent) => void) => () => void
   }
+  passwords: {
+    list: () => Promise<OperationResult<Passwords>>
+    switch: (on: boolean) => Promise<OperationResult<void>>
+    /** Fills a login into the page that asked for it */
+    fill: (webContentsId: number, id: string) => Promise<OperationResult<void>>
+    /** Answers whether a login that was just used is saved */
+    offer: (id: number, answer: 'save' | 'never' | 'no') => Promise<OperationResult<void>>
+    reveal: (id: string) => Promise<OperationResult<string>>
+    copy: (id: string) => Promise<OperationResult<void>>
+    /** Without a password, the saved one stays */
+    edit: (id: string, to: { user: string; password?: string }) => Promise<OperationResult<void>>
+    remove: (id: string) => Promise<OperationResult<void>>
+    /** Lets a website offer to save again */
+    allow: (site: string) => Promise<OperationResult<void>>
+  }
 }
 
 const api: RevesAPI = {
@@ -345,6 +361,17 @@ const api: RevesAPI = {
       ipcRenderer.on(IPC_CHANNELS.BROWSER_EVENT, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.BROWSER_EVENT, listener)
     }
+  },
+  passwords: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_LIST),
+    switch: (on) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_SWITCH, on),
+    fill: (webContentsId, id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_FILL, webContentsId, id),
+    offer: (id, answer) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_OFFER, id, answer),
+    reveal: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_REVEAL, id),
+    copy: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_COPY, id),
+    edit: (id, to) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_EDIT, id, to),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_REMOVE, id),
+    allow: (site) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_ALLOW, site)
   }
 }
 

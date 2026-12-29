@@ -4,6 +4,7 @@ import { isWebUrl, WEB_PARTITION, type WebKey } from '@shared/browser'
 import { useAppStore } from '@/store/useAppStore'
 import { findTabLocation, getAllLeafPanes } from '@/utils/layoutTree'
 import { loadDownloads, receiveDownload, useDownloads } from './DownloadsPanel'
+import { pressInMenu, usePasswords } from './Passwords'
 import { loadSites } from './SiteAccess'
 import { loadGuard, useGuard } from './WebGuard'
 import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, views } from './browserStore'
@@ -32,6 +33,10 @@ export function WebLayer(): JSX.Element {
         useGuard.setState({ guard: event.guard })
         return
       }
+      if (event.type === 'passwords') {
+        usePasswords.setState({ passwords: event.passwords })
+        return
+      }
       if (event.type === 'download') {
         receiveDownload(event.item)
         return
@@ -51,6 +56,18 @@ export function WebLayer(): JSX.Element {
       }
       if (event.type === 'blocked') {
         setPage(tabId, { blocked: event.count })
+        return
+      }
+      if (event.type === 'logins') {
+        setPage(tabId, { logins: event.menu })
+        return
+      }
+      if (event.type === 'login-key') {
+        pressInMenu(tabId, event.key)
+        return
+      }
+      if (event.type === 'offer') {
+        setPage(tabId, { offer: event.offer })
         return
       }
       if (event.type === 'open') {

@@ -8,6 +8,7 @@ import { Bookmarks } from './Bookmarks'
 import { DownloadsButton, DownloadsPanel } from './DownloadsPanel'
 import { HistoryButton, HistoryPanel } from './HistoryPanel'
 import { NotesPanel } from './NotesPanel'
+import { LoginMenu, SaveBanner } from './Passwords'
 import { AskBanner, SiteButton } from './SiteAccess'
 import { GuardButton } from './WebGuard'
 import { showSettings } from '../SettingsView'
@@ -159,6 +160,8 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
         </div>
       )}
       <AskBanner tabId={tab.id} />
+      <SaveBanner tabId={tab.id} />
+      <LoginMenu tabId={tab.id} />
       <FindBar tabId={tab.id} />
       <div ref={ref} className="web-slot">
         {!url ? (

@@ -6,6 +6,7 @@ import { IPC_CHANNELS } from '@shared/channels'
 import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type Download, type SearchEngine, type WebEvent } from '@shared/browser'
 import type { AppSettings } from '@shared/types'
 import { guardPage } from './webGuard'
+import { setUpPasswords, watchLogins } from './passwordService'
 import { loadSites, mayUse, requestSenses } from './sitePermissions'
 
 /* ---- Saved bookmarks, history and choices ---- */
@@ -177,6 +178,7 @@ export function setUpWebSession(settings: AppSettings, tell: (event: WebEvent) =
   const web = session.fromPartition(WEB_PARTITION)
   const told = new Set<string>()
   void loadSites()
+  setUpPasswords(tell)
   web.setPermissionCheckHandler((_contents, permission, origin, details) =>
     permission === 'media' ? mayUse(origin, details) : ALLOWED.has(permission)
   )
@@ -205,7 +207,7 @@ export function allowWebPages(win: BrowserWindow, getSettings: () => AppSettings
       event.preventDefault()
       return
     }
-    delete preferences.preload
+    preferences.preload = path.join(__dirname, '../preload/webPage.js') // Only notices and fills logins
     preferences.nodeIntegration = false
     preferences.nodeIntegrationInSubFrames = false
     preferences.nodeIntegrationInWorker = false
@@ -220,6 +222,7 @@ export function allowWebPages(win: BrowserWindow, getSettings: () => AppSettings
   win.webContents.on('did-attach-webview', (_event, contents) => {
     const from = contents.id
     guardPage(contents)
+    watchLogins(contents, win)
 
     let opened: number[] = []
     contents.setWindowOpenHandler(({ url, disposition }) => {
