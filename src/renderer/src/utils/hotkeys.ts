@@ -19,7 +19,7 @@ export const BUILT_IN: Array<{ keys: string[]; label: string }> = [
   { keys: ['Ctrl+W'], label: 'Close tab' },
   { keys: ['Ctrl+,'], label: 'Open Settings' },
   { keys: ['Alt+Left', 'Alt+Right'], label: 'Back and forward' },
-  { keys: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4', 'Ctrl+5', 'Ctrl+6', 'Ctrl+7', 'Ctrl+8'], label: 'Open a page from the left bar' },
+  { keys: ['Ctrl+1', 'Ctrl+2', 'Ctrl+3', 'Ctrl+4', 'Ctrl+5', 'Ctrl+6', 'Ctrl+7', 'Ctrl+8', 'Ctrl+9'], label: 'Open a page from the left bar' },
   { keys: ['Ctrl+T'], label: 'New web page, while browsing' },
   { keys: ['Ctrl+L'], label: 'Go to the address bar, while browsing' },
   { keys: ['Ctrl+H'], label: 'History, while browsing' }

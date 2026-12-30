@@ -31,6 +31,8 @@ function getTabExtension(tab: TabItem): string {
 // Its maps are large, so they load only when the page is opened
 const AtlasView = lazy(() => import('@/modules/atlas/AtlasView').then((m) => ({ default: m.AtlasView })))
 
+const BrainView = lazy(() => import('@/modules/brain/BrainView').then((m) => ({ default: m.BrainView })))
+
 interface LeafPaneViewProps {
   pane: LeafPane
   totalPanes: number
@@ -324,6 +326,12 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <ErrorBoundary fallbackTitle="The Atlas could not be displayed">
             <Suspense fallback={null}>
               <AtlasView />
+            </Suspense>
+          </ErrorBoundary>
+        ) : activeTab.moduleId === 'brain' ? (
+          <ErrorBoundary fallbackTitle="The Brain Atlas could not be displayed">
+            <Suspense fallback={null}>
+              <BrainView />
             </Suspense>
           </ErrorBoundary>
         ) : activeTab.moduleId ? (

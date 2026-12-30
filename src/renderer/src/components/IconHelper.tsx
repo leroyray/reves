@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Brain,
   Table2,
   Compass,
   File,
@@ -43,6 +44,8 @@ export function ModuleIcon({
       return <Compass className={className} />
     case 'flashcards':
       return <GalleryVerticalEnd className={className} />
+    case 'brain':
+      return <Brain className={className} />
     case 'settings':
       return <Settings className={className} />
     default:

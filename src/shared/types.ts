@@ -7,6 +7,7 @@ export type ModuleId =
   | 'atlas'
   | 'browser'
   | 'flashcards'
+  | 'brain'
   | 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -356,6 +357,13 @@ export const MODULES: ModuleDefinition[] = [
     description: 'Decks of cards, shown again just before you would forget them.',
     phase: 5,
     shortcut: 'Ctrl+8'
+  },
+  {
+    id: 'brain',
+    label: 'Brain Atlas',
+    description: 'A 3D brain to explore, with sourced explanations of its parts and neurotransmitters.',
+    phase: 6,
+    shortcut: 'Ctrl+9'
   },
   {
     id: 'settings',
