@@ -255,6 +255,8 @@ export interface AppSettings {
   graphNodeSize: GraphNodeSize
   /** Random notes shine for a moment, in the Space and ASCII styles */
   graphGlitter: boolean
+  /** Order of the module icons in the left rail. Empty uses the built-in order. */
+  railOrder: string[]
 }
 
 export interface AppConfig {
@@ -440,7 +442,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weekStartsMonday: true,
   graphStyle: 'auto',
   graphNodeSize: 'file',
-  graphGlitter: true
+  graphGlitter: true,
+  railOrder: []
 }
 
 export function createDefaultLayout(): LayoutNode {

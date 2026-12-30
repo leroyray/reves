@@ -64,7 +64,8 @@ const SettingsPatchSchema = z
     weekStartsMonday: z.boolean().optional(),
     graphStyle: z.enum(['auto', 'simple', 'space', 'ascii']).optional(),
     graphNodeSize: z.enum(['file', 'links', 'uniform']).optional(),
-    graphGlitter: z.boolean().optional()
+    graphGlitter: z.boolean().optional(),
+    railOrder: z.array(z.string().max(40)).max(50).optional()
   })
   .strict()
 
