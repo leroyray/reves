@@ -143,14 +143,18 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
       if (moving) start()
     }
 
-    createScene(canvas).then(
-      (made) => {
-        if (gone) return made.free()
-        scene = made
-        start()
-      },
-      (e) => !gone && setError(e instanceof Error ? e.message : String(e))
-    )
+    const build = (): void => {
+      createScene(canvas, () => gone).then(
+        (made) => {
+          if (!made) return
+          scene = made
+          setError('')
+          start()
+        },
+        (e) => !gone && setError(e instanceof Error ? e.message : String(e))
+      )
+    }
+    build()
 
     const place = (e: PointerEvent): { x: number; y: number } => {
       const box = canvas.getBoundingClientRect()
@@ -216,7 +220,8 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
     }
     const lost = (e: Event): void => {
       e.preventDefault()
-      if (!gone) setError('The graphics card stopped drawing. Close this page and open it again.')
+      scene = null
+      setError('The graphics card stopped drawing. The model comes back when it is ready.')
     }
     canvas.addEventListener('pointerdown', down)
     canvas.addEventListener('pointermove', move)
@@ -226,6 +231,7 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
     canvas.addEventListener('wheel', wheel, { passive: false })
     canvas.addEventListener('keydown', key)
     canvas.addEventListener('webglcontextlost', lost)
+    canvas.addEventListener('webglcontextrestored', build)
     const resized = new ResizeObserver(start)
     resized.observe(canvas)
     const stop = useBrain.subscribe((s, before) => {
@@ -250,6 +256,15 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
     return () => {
       gone = true
       cancelAnimationFrame(frame)
+      canvas.removeEventListener('pointerdown', down)
+      canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', cancel)
+      canvas.removeEventListener('pointerleave', leave)
+      canvas.removeEventListener('wheel', wheel)
+      canvas.removeEventListener('keydown', key)
+      canvas.removeEventListener('webglcontextlost', lost)
+      canvas.removeEventListener('webglcontextrestored', build)
       resized.disconnect()
       stop()
       controls.current = null

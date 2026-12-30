@@ -174,8 +174,10 @@ const rgb = (hex: string): [number, number, number] => [1, 3, 5].map((i) => pars
 const AXES: Record<Plane, number> = { sagittal: 0, horizontal: 1, coronal: 2 }
 const DISTANCE = 5.2
 
-export async function createScene(canvas: HTMLCanvasElement): Promise<Scene> {
+/** Null if the page was closed while the model was being read */
+export async function createScene(canvas: HTMLCanvasElement, isGone: () => boolean): Promise<Scene | null> {
   const data = await load()
+  if (isGone()) return null
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: true, stencil: true })
   if (!gl) throw new Error('This computer cannot draw the 3D model.')
 
@@ -460,7 +462,11 @@ export async function createScene(canvas: HTMLCanvasElement): Promise<Scene> {
     },
     free: () => {
       for (const p of programs) gl.deleteProgram(p)
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
+      // A canvas has one context for life, so it is only given up once the canvas is out of the page.
+      // React can start a page twice on the same canvas.
+      setTimeout(() => {
+        if (!canvas.isConnected) gl.getExtension('WEBGL_lose_context')?.loseContext()
+      })
     }
   }
 }
