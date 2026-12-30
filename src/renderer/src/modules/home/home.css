@@ -166,11 +166,17 @@
 .hm-tick { width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; border: 1.5px solid var(--border-strong); color: #fff; vertical-align: middle; } .hm-tick:hover:not(:disabled) { border-color: var(--habit); } .hm-tick:disabled { opacity: .3; }
 .hm-tick[aria-checked='true'] { background: var(--habit); border-color: var(--habit); } .hm-tick svg { stroke-width: 3; }
 .hm-kinds.hm-heat-pick { padding: 6px 0; }
-.hm-heat-grid { display: flex; gap: 3px; }
-.hm-heat-days, .hm-heat-week { display: grid; grid-template-rows: 13px repeat(7, 12px); gap: 3px; flex: none; }
-.hm-heat-days { width: 27px; } .hm-heat i { font: normal 9.5px/12px var(--font-ui); color: var(--fg-muted); white-space: nowrap; } .hm-heat-week { width: 12px; }
+.hm-heat-grid { display: flex; gap: var(--gap); }
+.hm-heat-days, .hm-heat-week { display: grid; grid-template-rows: 13px repeat(7, var(--cell-h)); gap: var(--gap); flex: none; }
+.hm-heat-days { width: calc(27px - var(--gap)); align-items: center; } .hm-heat i { font: normal 9.5px/12px var(--font-ui); color: var(--fg-muted); white-space: nowrap; } .hm-heat-week { width: var(--cell-w); grid-template-columns: 100%; }
 .hm-heat span { width: 12px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--fg-primary) 9%, transparent); cursor: pointer; }
-.hm-heat .is-future { visibility: hidden; }
+.hm-heat-week span { width: auto; height: auto; border-radius: calc(var(--cell-h) / 4); }
+.hm-type-habits .hm-widget-body { scrollbar-gutter: stable; container-type: inline-size; }
+@container (max-width: 400px) {
+  .hm-habits thead th { padding: 2px 1px 5px; font-size: 9px; } .hm-habits td { padding: 0 1px; font-size: 10px; } .hm-tick { width: 17px; height: 17px; border-radius: 5px; }
+  .hm-habits tbody th { position: relative; gap: 5px; overflow-wrap: anywhere; } .hm-habits tbody th .hm-icon { position: absolute; right: 0; background: var(--bg-elevated); }
+}
+.hm-heat .is-outside { visibility: hidden; } .hm-heat .is-future { opacity: .4; pointer-events: none; }
 .hm-heat [data-level='1'] { background: color-mix(in srgb, var(--habit) 34%, var(--bg-elevated)); } .hm-heat [data-level='2'] { background: color-mix(in srgb, var(--habit) 56%, var(--bg-elevated)); } .hm-heat [data-level='3'] { background: color-mix(in srgb, var(--habit) 78%, var(--bg-elevated)); } .hm-heat [data-level='4'] { background: var(--habit); }
 .hm-heat-week span:hover { outline: 1.5px solid var(--fg-primary); }
 .hm-legend { display: flex; align-items: center; gap: 3px; margin-top: 7px; font-size: 10px; color: var(--fg-muted); } .hm-legend span { cursor: default; }

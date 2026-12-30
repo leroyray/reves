@@ -7,6 +7,7 @@ import { BrowseCards } from './BrowseCards'
 import { CardEditor } from './CardEditor'
 import { DeckOptionsForm } from './DeckOptionsForm'
 import { call, complain, deckLabel, plural, show, useFlashcards } from './flashcardStore'
+import { Octopus } from './Octopus'
 import { DeckForm, ExportForm, ImportForm, type DeckTask } from './forms'
 import { StudyView } from './StudyView'
 import './flashcards.css'
@@ -17,9 +18,14 @@ export function FlashcardsView(): JSX.Element {
   if (!workspaceId) return <div className="hm-page"><div className="hm-blank">Open a workspace to keep flashcards in it.</div></div>
   // A deck that was open belongs to its own workspace
   const page = viewOf === workspaceId ? view : ({ page: 'decks' } as const)
-  if (page.page === 'study') return <StudyView key={`${workspaceId}-${page.deckId}`} deckId={page.deckId} />
-  if (page.page === 'browse') return <BrowseCards key={`${workspaceId}-${page.deckId}`} deckId={page.deckId} />
-  return <DeckList key={workspaceId} />
+  return (
+    <div className="fc-water">
+      <Octopus />
+      {page.page === 'study' ? <StudyView key={`${workspaceId}-${page.deckId}`} deckId={page.deckId} />
+        : page.page === 'browse' ? <BrowseCards key={`${workspaceId}-${page.deckId}`} deckId={page.deckId} />
+        : <DeckList key={workspaceId} />}
+    </div>
+  )
 }
 
 type Open = { form: 'add'; deckId: number | null } | { form: 'deck'; task: DeckTask } | { form: 'options'; deckId: number } | { form: 'import'; file: string } | { form: 'export'; deckId: number | null }
