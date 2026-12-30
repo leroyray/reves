@@ -5,10 +5,13 @@ import { START_CAMERA, useBrain, type Plane } from './brainStore'
 import { regionOf } from './regions'
 import { transmitterOf } from './transmitters'
 
-const COLOURS: Record<'default' | 'cyber', Colours> = {
-  default: { base: '#e6ddd1', groove: '#7d6348', glow: '#f2b04c' },
-  cyber: { base: '#d3c0f7', groove: '#5a3f98', glow: '#ff8ac6' }
+export const COLOURS: Record<'dark' | 'light' | 'cyber', Colours> = {
+  dark: { base: '#1d2633', edge: '#a9d4ff', glow: '#ffc460', filling: '#4a5c78' },
+  light: { base: '#dbe6f5', edge: '#4f7cbd', glow: '#f2a03c', filling: '#f4f8fd', light: true },
+  cyber: { base: '#2a1f47', edge: '#cdb2ff', glow: '#ff8ac6', filling: '#6a549e' }
 }
+/** The ASCII view in Cyberpunk: purple characters, pink highlights and a pale pink glow */
+export const ASCII_CYBER: Colours = { ...COLOURS.cyber, edge: '#a970ff', accent: '#ff6fc0', glow: '#ffc2ea' }
 /** Where to look from to see each cut */
 const VIEWS: Record<Plane, { yaw: number; pitch: number }> = {
   sagittal: { yaw: Math.PI / 2, pitch: 0 },
@@ -59,17 +62,21 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
     }
     redraw.current = start
 
+    const colours = (): Colours => theme.current
+      ? useBrain.getState().ascii ? ASCII_CYBER : COLOURS.cyber
+      : COLOURS[document.documentElement.dataset.theme === 'light' ? 'light' : 'dark']
+
     const wanted = (i: number): Look => {
       const s = useBrain.getState()
       const { region, deep } = PARTS[i]
-      if (!region) return { tint: theme.current ? '#efe6ff' : '#f6f1ea', glow: 0, opacity: s.cut > 0 && !s.transmitter && s.opacity === 1 ? 1 : 0 }
+      if (!region) return { tint: s.ascii ? null : colours().filling, glow: 0, opacity: s.cut > 0 && !s.transmitter && s.opacity === 1 ? 1 : 0 }
       const made = transmitterOf(s.transmitter)
       // Something inside can only be seen through the surface
       const inside = made || (s.region && s.cut === 0 && DEEP.has(s.region))
       const surface = inside ? Math.min(s.opacity, 0.26) : s.opacity
       const glow = region === s.region ? 1 : region === s.hover ? 0.8 : 0
       const isActive = glow > 0 || !made || made.made.includes(region) || made.acts.includes(region)
-      const colour = made?.color[theme.current ? 1 : 0]
+      const colour = s.ascii ? colours().glow : made?.color[theme.current ? 1 : 0]
       if (made) {
         const tint = made.made.includes(region) || made.acts.includes(region) ? colour! : null
         if (made.made.includes(region)) return { tint, glow: Math.max(glow, 0.65), opacity: 1 }
@@ -126,7 +133,7 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
       const [left, right] = clientWidth > 760 ? [354, 230] : [0, 0]
       const shift = (left - right) / 2 / clientWidth
       const room = (clientWidth - left - right) / clientWidth
-      scene.draw({ ...now, shift, room, lift, plane: s.plane, cut: s.cut, looks, colours: COLOURS[theme.current ? 'cyber' : 'default'] })
+      scene.draw({ ...now, shift, room, lift, ascii: s.ascii, plane: s.plane, cut: s.cut, looks, colours: colours() })
 
       if (isTurning) isStale = true
       // Finding the part takes a second drawing, so it waits until the brain is still
@@ -232,6 +239,9 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
     canvas.addEventListener('keydown', key)
     canvas.addEventListener('webglcontextlost', lost)
     canvas.addEventListener('webglcontextrestored', build)
+    // Light and dark have their own colours
+    const themes = new MutationObserver(start)
+    themes.observe(document.documentElement, { attributeFilter: ['data-theme'] })
     const resized = new ResizeObserver(start)
     resized.observe(canvas)
     const stop = useBrain.subscribe((s, before) => {
@@ -266,6 +276,7 @@ export function BrainModel({ controls }: { controls: MutableRefObject<ModelContr
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', build)
       resized.disconnect()
+      themes.disconnect()
       stop()
       controls.current = null
       redraw.current = () => {}

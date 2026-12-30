@@ -41,6 +41,14 @@
 .hm-widget-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px var(--font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--fg-secondary); }
 .hm-widget-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 14px 12px; }
 .hm-type-graph .hm-widget-body { padding: 0; overflow: hidden; }
+.hm-type-brain .hm-widget-body,
+.hm-type-atlas .hm-widget-body { position: relative; padding: 0; overflow: hidden; }
+.hm-globe { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+.hm-globe[data-hover] { cursor: pointer; }
+.hm-globe:active { cursor: grabbing; }
+.hm-globe:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.hm-globe-label { position: absolute; z-index: 2; top: 0; left: 0; padding: 3px 8px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-elevated); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.hm-globe-label[hidden] { display: none; }
 .hm-type-search .hm-widget-body { padding: 0 6px; display: flex; align-items: center; overflow: hidden; }
 .react-grid-item > .react-resizable-handle::after { border-color: var(--accent) !important; width: 9px !important; height: 9px !important; }
 .react-grid-item.react-grid-placeholder { background: var(--accent) !important; border-radius: 12px; opacity: .22 !important; }

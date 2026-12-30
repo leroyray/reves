@@ -3,6 +3,7 @@
  * fields and fills them. It never holds a saved password, except the one the user just picked.
  */
 import { ipcRenderer } from 'electron'
+import './wordPicker'
 import { MAIN_TO_PAGE, PAGE_TO_MAIN, type LoginMenuKey, type PageMessage, type PageOrder } from '@shared/passwords'
 
 const tell = (message: PageMessage): void => ipcRenderer.send(PAGE_TO_MAIN, message)

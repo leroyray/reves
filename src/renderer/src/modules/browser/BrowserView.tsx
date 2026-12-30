@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, House, Info, RotateCw, Star, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookA, ChevronDown, ChevronUp, ExternalLink, House, Info, RotateCw, Star, X } from 'lucide-react'
 import type { TabItem } from '@shared/types'
+import { WordBubble } from '@/modules/dictionary/WordBubble'
 import { rememberWebTab } from '@/store/useAppStore'
 import { AddressBar } from './AddressBar'
 import { Bookmarks } from './Bookmarks'
@@ -13,7 +14,7 @@ import { AskBanner, SiteButton } from './SiteAccess'
 import { GuardButton } from './WebGuard'
 import { showSettings } from '../SettingsView'
 import { StartPage } from './StartPage'
-import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
+import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPage, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
 import './browser.css'
 
 /** One web tab: its bars, the page, and a note beside it. The page itself is drawn by WebLayer. */
@@ -112,8 +113,29 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       </button>
       <HistoryButton />
       <DownloadsButton />
+      <DictionaryButton tabId={tab.id} />
       {loading && url && <i className="web-loading" />}
     </div>
+  )
+}
+
+function DictionaryButton({ tabId }: { tabId: string }): JSX.Element {
+  const on = useBrowser((s) => s.dictionary)
+  const label = on ? 'Dictionary is on: highlight a word to see its meaning' : 'Show the meaning of highlighted words'
+  return (
+    <button
+      type="button"
+      className="web-side-button"
+      aria-label="Dictionary"
+      aria-pressed={on}
+      title={label}
+      onClick={() => {
+        useBrowser.setState({ dictionary: !on })
+        setPage(tabId, { word: null })
+      }}
+    >
+      <BookA />
+    </button>
   )
 }
 
@@ -162,6 +184,7 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
       <AskBanner tabId={tab.id} />
       <SaveBanner tabId={tab.id} />
       <LoginMenu tabId={tab.id} />
+      <WordBubble tabId={tab.id} />
       <FindBar tabId={tab.id} />
       <div ref={ref} className="web-slot">
         {!url ? (

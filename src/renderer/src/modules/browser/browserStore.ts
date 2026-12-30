@@ -1,4 +1,5 @@
 import type { WebviewTag } from 'electron'
+import type { PickedWord } from '@shared/dictionary'
 import type { LoginMenu, LoginOffer } from '@shared/passwords'
 import { create } from 'zustand'
 import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, typedAddress, type BrowserData, type SiteQuestion, type WebKey, type WebPage } from '@shared/browser'
@@ -87,10 +88,12 @@ export interface PageState {
   logins: LoginMenu | null
   /** A login that was just used and can be saved */
   offer: LoginOffer | null
+  /** Highlighted words whose meaning is shown */
+  word: PickedWord | null
   /** The page that was open before going to the homepage */
   left: string | null
 }
-const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null, ask: null, blocked: 0, logins: null, offer: null, left: null }
+const NEW_PAGE: PageState = { loading: false, canBack: false, canForward: false, error: null, site: null, found: null, ask: null, blocked: 0, logins: null, offer: null, word: null, left: null }
 
 export interface Place {
   x: number

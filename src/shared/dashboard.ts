@@ -13,6 +13,8 @@ export type WidgetType =
   | 'text'
   | 'shortcuts'
   | 'pomodoro'
+  | 'brain'
+  | 'atlas'
 
 export interface DashboardWidget {
   id: string
@@ -105,7 +107,9 @@ export const WIDGET_INFO: Record<
   notes: { label: 'Notes list', description: 'Recent, favorite, or by folder or tag', w: 4, h: 7, minW: 3, minH: 4 },
   text: { label: 'Text', description: 'A goal, quote or reminder', w: 3, h: 4, minW: 2, minH: 3 },
   shortcuts: { label: 'Shortcuts', description: 'One-click actions', w: 3, h: 4, minW: 2, minH: 3 },
-  pomodoro: { label: 'Pomodoro', description: 'Focus timer', w: 3, h: 4, minW: 2, minH: 4 }
+  pomodoro: { label: 'Pomodoro', description: 'Focus timer', w: 3, h: 4, minW: 2, minH: 4 },
+  brain: { label: 'Brain Atlas', description: 'The brain in characters, opening the atlas', w: 4, h: 9, minW: 3, minH: 6 },
+  atlas: { label: 'Atlas', description: 'A turning globe in characters, opening the Atlas', w: 4, h: 9, minW: 3, minH: 6 }
 }
 
 export const newId = (prefix: string): string =>

@@ -93,8 +93,8 @@ function Filter({ src, cell, position }: { src: string; cell: number; position: 
   return <canvas ref={ref} className="cy-glyphs" aria-hidden="true" />
 }
 
-/** The same filter over a canvas that keeps drawing by itself, such as the live sky */
-export function CanvasFilter({ source, cell = 8 }: { source: RefObject<HTMLCanvasElement>; cell?: number }): JSX.Element {
+/** A lighter form of the filter over a canvas that keeps drawing by itself, such as the live sky: small characters, clear picture */
+export function CanvasFilter({ source, cell = 5 }: { source: RefObject<HTMLCanvasElement>; cell?: number }): JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current!
@@ -103,7 +103,7 @@ export function CanvasFilter({ source, cell = 8 }: { source: RefObject<HTMLCanva
     const draw = (): void => {
       const from = source.current
       if (!from || document.hidden || !visible()) return
-      canvas.toggleAttribute('data-drawn', paint(from, from.width, from.height, { cell, minRange: 150, top: 0.6 }))
+      canvas.toggleAttribute('data-drawn', paint(from, from.width, from.height, { cell, minRange: 150, top: 0.68, under: 0.85, ink: 0.55, bloom: 0.08, natural: 0.1 }))
     }
     const resize = new ResizeObserver(() => setTimeout(draw, 60))
     resize.observe(canvas)

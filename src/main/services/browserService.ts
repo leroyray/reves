@@ -3,6 +3,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '@shared/channels'
+import { isLookable, WORD_CHANNEL } from '@shared/dictionary'
 import { EMPTY_BROWSER, isWebUrl, MAX_HISTORY, SEARCH_ENGINES, WEB_PARTITION, type BrowserData, type Download, type SearchEngine, type WebEvent } from '@shared/browser'
 import type { AppSettings } from '@shared/types'
 import { guardPage } from './webGuard'
@@ -20,6 +21,7 @@ const dataSchema = z.object({
   keepHistory: z.boolean(),
   openLinks: z.boolean(),
   notesOpen: z.boolean(),
+  dictionary: z.boolean().default(false), // Files saved before there was one
   note: z.string().nullable()
 })
 
@@ -162,6 +164,10 @@ function webPage(id: number): Electron.WebContents | null {
   return found?.getType() === 'webview' && found.session === session.fromPartition(WEB_PARTITION) ? found : null
 }
 
+const pickedWord = z
+  .object({ text: z.string().refine(isLookable), lang: z.string().max(20), x: z.number(), y: z.number(), width: z.number(), height: z.number() })
+  .nullable()
+
 const SELECTION_WORLD = 999
 export async function selectedText(id: number): Promise<string> {
   // In a world of its own, so the page cannot interfere
@@ -223,6 +229,10 @@ export function allowWebPages(win: BrowserWindow, getSettings: () => AppSettings
     const from = contents.id
     guardPage(contents)
     watchLogins(contents, win)
+    contents.ipc.on(WORD_CHANNEL, (event, raw: unknown) => {
+      const word = pickedWord.safeParse(raw)
+      if (word.success && event.senderFrame === contents.mainFrame) tell({ type: 'word', from, word: word.data })
+    })
 
     let opened: number[] = []
     contents.setWindowOpenHandler(({ url, disposition }) => {
@@ -285,6 +295,7 @@ export function allowWebPages(win: BrowserWindow, getSettings: () => AppSettings
         params.mediaType === 'image' && isWebUrl(params.srcURL) && { label: 'Save image as...', click: () => contents.downloadURL(params.srcURL) },
         params.mediaType === 'image' && { label: 'Copy image', click: () => contents.copyImageAt(params.x, params.y) }
       ])
+      group([isLookable(text) && !params.isEditable && { label: 'Define', click: () => tell({ type: 'define', from, text }) }])
       group([
         !!text && !params.isEditable && { label: 'Add to note', click: () => tell({ type: 'quote', from, text: params.selectionText, newNote: false }) },
         !!text && !params.isEditable && { label: 'Add to new note', click: () => tell({ type: 'quote', from, text: params.selectionText, newNote: true }) }

@@ -140,6 +140,8 @@ export interface EarthScene {
   dpr: number
   colours: EarthColours
   small: boolean
+  /** The air glows the same all the way around, not only on the sunlit side */
+  evenGlow?: boolean
   /** In seconds, for twinkling */
   time: number
   /** Another colour for a place on the globe, in degrees, as red, green and blue */
@@ -157,7 +159,7 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
   let image = new ImageData(1, 1)
   let pixels = new Uint32Array()
 
-  return (ctx, { view, width, height, dpr, colours, small, time, colourAt }) => {
+  return (ctx, { view, width, height, dpr, colours, small, evenGlow, time, colourAt }) => {
     const map = getEarth()
     const wanted = `${width}x${height}@${dpr}${small}`
     if (size !== wanted) {
@@ -213,8 +215,8 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
         const far = right * right + up * up
         if (far >= 1) {
           const out = Math.sqrt(far) - 1
-          const lit = 0.55 + 0.45 * ((right * SUN[0] + up * SUN[1]) / (1 + out) / 0.69)
-          const air = 0.5 * lit * (1 - out / 0.1)
+          const lit = evenGlow ? 0.85 : 0.55 + 0.45 * ((right * SUN[0] + up * SUN[1]) / (1 + out) / 0.69)
+          const air = 0.5 * lit * (1 - out / (evenGlow ? 0.14 : 0.1))
           if (air > 0.07) {
             put(c, r, air, AIR)
             continue
@@ -251,7 +253,7 @@ export function createAsciiEarth(): (ctx: CanvasRenderingContext2D, scene: Earth
         const night = kind === SEA ? 0.05 : 0.17
         let strength = night + (base - night) * day
         // The air glows along the sunlit edge
-        const rim = (1 - depth) ** 3 * 0.45 * (0.25 + 0.75 * day)
+        const rim = (1 - depth) ** 3 * 0.45 * (evenGlow ? 0.85 : 0.25 + 0.75 * day)
         if (!colourAt && kind === SEA && rim > strength * 0.6) {
           put(c, r, strength + rim, AIR)
           continue

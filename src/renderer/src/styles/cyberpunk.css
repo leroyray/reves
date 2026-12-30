@@ -129,9 +129,10 @@
 [data-cyberpunk] .hm-heat [data-level='4'] { background: var(--habit); }
 
 /* Weather */
+[data-cyberpunk] .hm-hero::after { opacity: 0.6; }
 [data-cyberpunk] .hm-hero { text-shadow: 0 0 3px #07050d, 0 0 8px #07050d, 0 0 16px #07050d; border: 1px solid var(--border-default); }
 [data-cyberpunk] .hm-hero .hm-sky:has(+ [data-drawn]) { opacity: 0; }
-[data-cyberpunk] .hm-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(7, 5, 13, 0.6), rgba(7, 5, 13, 0.1)); pointer-events: none; }
+[data-cyberpunk] .hm-hero::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(7, 5, 13, 0.45), rgba(7, 5, 13, 0.05) 65%); pointer-events: none; }
 [data-cyberpunk] .hm-hero > :not(.hm-sky) { z-index: 2; }
 [data-cyberpunk] .hm-pill { background: rgba(7, 5, 13, 0.75); border-color: var(--border-default); }
 [data-cyberpunk] :is(.hm-scale-uv, .hm-scale-air) { background: linear-gradient(90deg, #7f93ff, #a970ff 30%, #ff6fc0 60%, #ffd08a); }

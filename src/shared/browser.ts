@@ -1,3 +1,4 @@
+import type { PickedWord } from './dictionary'
 import type { LoginMenu, LoginMenuKey, LoginOffer, Passwords } from './passwords'
 
 /** Websites keep their sign-ins here, apart from the app itself */
@@ -27,6 +28,8 @@ export interface BrowserData {
   /** Whether links in notes open in Rêves, or in the normal browser */
   openLinks: boolean
   notesOpen: boolean
+  /** Whether highlighting words on a page shows what they mean */
+  dictionary: boolean
   /** The note last used beside a page */
   note: string | null
 }
@@ -48,6 +51,7 @@ export const EMPTY_BROWSER: BrowserData = {
   keepHistory: true,
   openLinks: false,
   notesOpen: false,
+  dictionary: false,
   note: null
 }
 
@@ -121,6 +125,9 @@ export type WebEvent =
   | { type: 'open'; from: number; url: string; background: boolean }
   | { type: 'quote'; from: number; text: string; newNote: boolean }
   | { type: 'key'; from: number; key: WebKey }
+  /** Words highlighted on a page, or null when they no longer are */
+  | { type: 'word'; from: number; word: PickedWord | null }
+  | { type: 'define'; from: number; text: string }
   | { type: 'ask'; from: number; ask: SiteQuestion | null }
   | { type: 'download'; item: Download }
   | { type: 'download-gone'; id: number }

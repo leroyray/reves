@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import GridLayout, { type Layout } from 'react-grid-layout'
 import { GripVertical, Image as ImageIcon, LayoutGrid, Plus, Settings2, Trash2 } from 'lucide-react'
 import 'react-grid-layout/css/styles.css'
@@ -21,6 +21,11 @@ import { ButtonsWidget } from './widgets/ButtonsWidget'
 import { HabitsWidget } from './widgets/HabitsWidget'
 import { CalendarWidget, ClockWidget, DraftWidget, NotesWidget, PomodoroWidget, ShortcutsWidget, TextWidget, type NotesConfig } from './widgets/SmallWidgets'
 import { WeatherSettings, WeatherWidget } from './widgets/WeatherWidget'
+
+// The brain model is large, so it is only read when the widget is on a page
+const BrainWidget = lazy(() => import('./widgets/BrainWidget'))
+// So are the maps of the globe
+const AtlasWidget = lazy(() => import('./widgets/AtlasWidget'))
 
 const ROW = 32
 const GAP = 12
@@ -107,6 +112,8 @@ function WidgetBody({ widget, pageId, onSettings, adding, onAddOpened }: { widge
     case 'calendar': return <CalendarWidget />
     case 'buttons': return <ButtonsWidget buttons={(config.buttons as ImageButton[]) ?? []} onChange={(buttons) => change({ buttons })} adding={adding} onAddOpened={onAddOpened} />
     case 'habits': return <HabitsWidget />
+    case 'brain': return <Suspense fallback={null}><BrainWidget /></Suspense>
+    case 'atlas': return <Suspense fallback={null}><AtlasWidget /></Suspense>
     case 'draft': return <DraftWidget config={config} onChange={change} />
     case 'graph': return <GraphView compact />
     case 'notes': return <NotesWidget config={config as NotesConfig} />

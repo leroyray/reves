@@ -25,5 +25,5 @@
     "src/preload/**/*",
     "src/shared/**/*"
   ],
-  "exclude": ["src/preload/webPage.ts"]
+  "exclude": ["src/preload/webPage.ts", "src/preload/wordPicker.ts"]
 }

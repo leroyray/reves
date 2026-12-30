@@ -15,7 +15,7 @@ const PLANES: Array<{ id: Plane; label: string }> = [
 ]
 
 export function BrainView(): JSX.Element {
-  const { transmitter, plane, cut, opacity } = useBrain()
+  const { transmitter, plane, cut, opacity, ascii } = useBrain()
   const controls = useRef<ModelControls | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
@@ -69,6 +69,16 @@ export function BrainView(): JSX.Element {
           <Blend /><span>Opacity</span>
           <input type="range" min={5} max={100} style={{ '--at': (opacity - 0.05) / 0.95 } as CSSProperties} value={Math.round(opacity * 100)} onChange={(e) => useBrain.setState({ opacity: +e.target.value / 100 })} />
         </label>
+        <button
+          type="button"
+          className="br-float br-ascii"
+          aria-pressed={ascii}
+          title="Draw the model with characters"
+          onClick={() => {
+            localStorage.setItem('reves-brain-ascii', ascii ? '0' : '1')
+            useBrain.setState({ ascii: !ascii })
+          }}
+        >ASCII view</button>
         <div className="br-float br-planes" role="group" aria-label="View and direction of the slice">
           {PLANES.map((p) => (
             <button

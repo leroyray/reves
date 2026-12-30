@@ -1,13 +1,14 @@
 import type { WebviewTag } from 'electron'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isWebUrl, WEB_PARTITION, type WebKey } from '@shared/browser'
+import { openDictionary } from '@/modules/dictionary/dictionaryStore'
 import { useAppStore } from '@/store/useAppStore'
 import { findTabLocation, getAllLeafPanes } from '@/utils/layoutTree'
 import { loadDownloads, receiveDownload, useDownloads } from './DownloadsPanel'
 import { pressInMenu, usePasswords } from './Passwords'
 import { loadSites } from './SiteAccess'
 import { loadGuard, useGuard } from './WebGuard'
-import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, views } from './browserStore'
+import { addToNote, forgetPage, isGoogleSignIn, pageKey, setPage, startPage, tabOf, tabWith, useBrowser, usePages, viewOf, views } from './browserStore'
 
 /**
  * Every open web page. They live here rather than inside their tabs, because a page
@@ -68,6 +69,18 @@ export function WebLayer(): JSX.Element {
       }
       if (event.type === 'offer') {
         setPage(tabId, { offer: event.offer })
+        return
+      }
+      if (event.type === 'word') {
+        const { word } = event
+        if (!useBrowser.getState().dictionary) return
+        // The page counts in its own pixels, which differ when it is zoomed
+        const zoom = viewOf(tabId)?.getZoomFactor() ?? 1
+        setPage(tabId, { word: word && { ...word, x: word.x * zoom, y: word.y * zoom, width: word.width * zoom, height: word.height * zoom } })
+        return
+      }
+      if (event.type === 'define') {
+        openDictionary(event.text)
         return
       }
       if (event.type === 'open') {
@@ -151,7 +164,7 @@ function Page({ tabId }: { tabId: string }): JSX.Element {
       setPage(tabId, { loading: false })
       refresh()
     })
-    on<{ isMainFrame: boolean }>('did-start-navigation', (e) => e.isMainFrame && setPage(tabId, { error: null }))
+    on<{ isMainFrame: boolean }>('did-start-navigation', (e) => e.isMainFrame && setPage(tabId, { error: null, word: null }))
     on<{ url: string }>('did-navigate', (e) => arrived(e.url))
     on<{ url: string; isMainFrame: boolean }>('did-navigate-in-page', (e) => e.isMainFrame && arrived(e.url))
     on<{ title: string }>('page-title-updated', (e) => {

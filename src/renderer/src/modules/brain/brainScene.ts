@@ -1,4 +1,6 @@
 /** Draws the brain with the graphics card and tells which part is at a point. */
+import { makeSheet, SHADES } from '@/theme/glyphSheet'
+import { GLYPHS } from '@/theme/cyber'
 import modelUrl from './data/brain.bin?url'
 import model from './data/brain.json'
 import type { Plane } from './brainStore'
@@ -54,25 +56,37 @@ in float open;
 flat in vec4 tint;
 flat in vec2 look;
 uniform vec4 cut;
-uniform vec3 base, groove, glow;
+uniform vec3 base, edge, glow;
+/* For the ASCII view the picture holds numbers instead of colours: brightness, glow and whether it is marked */
+uniform bool ascii;
 out vec4 color;
 void main() {
   if (dot(at, cut.xyz) > cut.w) discard;
   vec3 shine = mix(glow, tint.rgb, tint.a);
   vec3 n = normalize(normal);
-  vec3 body = mix(base, tint.rgb, tint.a);
-  vec3 dark = mix(groove, tint.rgb * .32, tint.a);
+  vec3 body = mix(base, tint.rgb, tint.a * .75);
+  vec3 line = mix(edge, mix(tint.rgb, edge, .35), tint.a);
   vec3 c;
   if (gl_FrontFacing) {
-    float key = max(0., dot(n, normalize(vec3(-.42, .62, .66)))), fill = max(0., dot(n, normalize(vec3(.8, -.15, .45))));
-    float light = .30 + .72 * key + .16 * fill;
-    c = mix(dark, body, smoothstep(.12, .82, open)) * light;
-    c += body * pow(1. - max(0., n.z), 3.) * .20;
-    c += shine * look.r * (.16 + .5 * pow(1. - max(0., n.z), 2.));
-    c = mix(c, c * .55 + shine * (.12 + .5 * light) * mix(.45, 1., open), look.r * .75);
+    // A hologram: a quiet body, with light along the grooves and around the outline
+    float key = max(0., dot(n, normalize(vec3(-.42, .62, .66))));
+    float groove = 1. - smoothstep(.3, .8, open);
+    float rim = pow(1. - max(0., n.z), 2.2);
+    c = mix(body * (.72 + .5 * key), line, clamp(groove * .62 + rim * .65, 0., 1.));
+    c = mix(c, shine * (.72 + .3 * key + .25 * rim) + .1 * groove, look.r * .8);
   } else {
     // The inside of a cut part, shown as a flat face
-    c = mix(mix(dark, body, .62), shine, look.r * .7);
+    c = mix(mix(body, line, .25), shine, look.r * .7);
+  }
+  if (ascii) {
+    float strength = .45;
+    if (gl_FrontFacing) {
+      float key = max(0., dot(n, normalize(vec3(-.42, .62, .66))));
+      float groove = 1. - smoothstep(.45, .92, open);
+      float fill = max(0., dot(n, normalize(vec3(.8, -.15, .45))));
+      strength = clamp((.25 + .65 * key + .28 * fill) * (1. - .85 * groove) + .25 * pow(1. - max(0., n.z), 2.5), .06, 1.);
+    }
+    c = vec3(strength, look.r, tint.a);
   }
   color = vec4(c, 1.) * look.g;
 }`
@@ -112,6 +126,23 @@ void main() { color = paint; }`
 const SCREEN = `#version 300 es
 out vec2 uv;
 void main() { uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(uv * 2. - 1., 0., 1.); }`
+/* Stands a character from the sheet in each cell: a row in the colour of the lines, and one in that of the glow for marked parts */
+const ASCII = `${HEAD}
+uniform sampler2D image, sheet;
+uniform vec2 cell, size;
+out vec4 color;
+void main() {
+  vec2 corner = floor(gl_FragCoord.xy / cell) * cell;
+  vec4 d = texture(image, (corner + cell * .5) / size);
+  if (d.a < .02) discard;
+  float glow = d.g / d.a, lit = step(.35, max(glow, d.b / d.a));
+  float strength = d.r / d.a * (.25 + .75 * d.a);
+  strength = clamp(mix(strength, max(strength, .45) + glow * .3, lit), 0., 1.);
+  vec2 in_ = (gl_FragCoord.xy - corner) / cell;
+  float column = min(floor(strength * ${SHADES}.), ${SHADES - 1}.);
+  float row = lit > .5 ? 1. : strength > .62 ? 2. : 0.;
+  color = texture(sheet, vec2((column + in_.x) / ${SHADES}., (row + 1. - in_.y) / 3.));
+}`
 const BLUR = `${HEAD}
 in vec2 uv;
 uniform sampler2D image;
@@ -132,9 +163,17 @@ export interface Look {
   opacity: number
 }
 export interface Colours {
+  /** The body of the model */
   base: string
-  groove: string
+  /** The light along its grooves and outline */
+  edge: string
   glow: string
+  /** The white matter, seen in a cut */
+  filling: string
+  /** On a light background */
+  light?: boolean
+  /** ASCII view: a second colour for the brightest characters */
+  accent?: string
 }
 export interface Shot {
   yaw: number
@@ -146,6 +185,8 @@ export interface Shot {
   room: number
   /** 0 to 1: how far the brain makes place for a card below it */
   lift: number
+  /** Draw the model with characters */
+  ascii: boolean
   plane: Plane
   cut: number
   looks: Look[]
@@ -208,6 +249,7 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
   const finder = build(VERTEX, FIND)
   const blur = build(SCREEN, BLUR)
   const face = build(FACE, PLAIN)
+  const letters = build(SCREEN, ASCII)
 
   const mesh = gl.createVertexArray()
   gl.bindVertexArray(mesh)
@@ -257,6 +299,24 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
   const lit = target()
   const soft = target()
   const spot = target()
+  const small = target()
+
+  const sheet = texture()
+  let cell: [number, number] = [1, 1]
+  let sheetIs = ''
+  /** The characters are made again when the theme or the screen's pixel size changes */
+  const stamp = ({ edge, glow, light = false, accent = edge }: Colours, ratio: number): void => {
+    const is = `${edge} ${glow} ${accent} ${light} ${ratio}`
+    if (is === sheetIs) return
+    sheetIs = is
+    const inks = [edge, glow, accent].map((hex) => rgb(hex).map((v) => v * 255) as [number, number, number])
+    const made = makeSheet(GLYPHS.trimStart(), inks, light, false, ratio * 0.68)
+    cell = [made.width / SHADES, made.height / 3]
+    gl.bindTexture(gl.TEXTURE_2D, sheet)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, made)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+  }
   spot.size(1, 1)
 
   const states = texture()
@@ -380,19 +440,28 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
       gl.disable(gl.BLEND)
       gl.clearColor(0, 0, 0, 0)
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-      gl.viewport(0, 0, width, height)
+      // For the ASCII view, two pixels each way for every character are enough
+      let [across, down] = [width, height]
+      if (shot.ascii) {
+        stamp(shot.colours, window.devicePixelRatio || 1)
+        ;[across, down] = [Math.round((width / cell[0]) * 2), Math.round((height / cell[1]) * 2)]
+        small.size(across, down)
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shot.ascii ? small.frame : null)
+      gl.viewport(0, 0, across, down)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT)
-      const [base, groove] = [rgb(shot.colours.base), rgb(shot.colours.groove)]
+      const [base, edge] = [rgb(shot.colours.base), rgb(shot.colours.edge)]
       const mix = (a: number[], b: number[], share: number): [number, number, number] => [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * share) as [number, number, number]
       prepare(surface)
       gl.uniform3f(surface.at('base'), ...base)
-      gl.uniform3f(surface.at('groove'), ...groove)
+      gl.uniform3f(surface.at('edge'), ...edge)
       gl.uniform3f(surface.at('glow'), ...glow)
+      gl.uniform1i(surface.at('ascii'), shot.ascii ? 1 : 0)
       render(0)
       fill((i) => {
         const { tint, glow: strength } = shot.looks[i]
-        const own = tint ? rgb(tint) : mix(base, groove, PARTS[i].deep ? 0.2 : 0.42)
+        if (shot.ascii) return [PARTS[i].region ? 0.42 : 0.85, strength, tint ? 1 : 0]
+        const own = tint ? rgb(tint) : mix(base, edge, PARTS[i].deep ? 0.3 : 0.16)
         return mix(own, glow, strength * 0.8)
       })
       for (const pass of [1, 5]) {
@@ -406,6 +475,25 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
         render(pass)
         gl.disable(gl.BLEND)
+      }
+
+      if (shot.ascii) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        gl.viewport(0, 0, width, height)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        gl.disable(gl.DEPTH_TEST)
+        gl.bindVertexArray(nothing)
+        letters.use()
+        gl.activeTexture(gl.TEXTURE1)
+        gl.bindTexture(gl.TEXTURE_2D, sheet)
+        gl.activeTexture(gl.TEXTURE0)
+        gl.bindTexture(gl.TEXTURE_2D, small.image)
+        gl.uniform1i(letters.at('image'), 0)
+        gl.uniform1i(letters.at('sheet'), 1)
+        gl.uniform2f(letters.at('cell'), ...cell)
+        gl.uniform2f(letters.at('size'), width, height)
+        gl.drawArrays(gl.TRIANGLES, 0, 3)
+        gl.enable(gl.DEPTH_TEST)
       }
 
       if (!shot.looks.some((l) => l.glow > 0.01)) return
@@ -423,7 +511,7 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
       gl.bindVertexArray(nothing)
       blur.use()
       gl.uniform1i(blur.at('image'), 0)
-      const step = Math.max(1, h / 260)
+      const step = Math.max(1, h / 200)
       gl.bindFramebuffer(gl.FRAMEBUFFER, soft.frame)
       gl.bindTexture(gl.TEXTURE_2D, lit.image)
       gl.uniform2f(blur.at('stride'), step / w, 0)
@@ -433,7 +521,7 @@ export async function createScene(canvas: HTMLCanvasElement, isGone: () => boole
       gl.viewport(0, 0, width, height)
       gl.bindTexture(gl.TEXTURE_2D, soft.image)
       gl.uniform2f(blur.at('stride'), 0, step / h)
-      gl.uniform1f(blur.at('strength'), 0.5)
+      gl.uniform1f(blur.at('strength'), 0.95)
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR)
       gl.drawArrays(gl.TRIANGLES, 0, 3)

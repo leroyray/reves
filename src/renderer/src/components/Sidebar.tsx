@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUpDown,
+  BookA,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -33,6 +34,8 @@ import {
 } from '@shared/utils'
 import { FILE_DRAG } from '@/modules/editor/imageDrag'
 import { useAppStore } from '@/store/useAppStore'
+import { DictionaryPanel } from '@/modules/dictionary/DictionaryPanel'
+import { openDictionary, useDictionary } from '@/modules/dictionary/dictionaryStore'
 import { SoundPlayer } from '@/modules/radio/SidebarRadio'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { FileTypeIcon } from './IconHelper'
@@ -108,6 +111,7 @@ export function Sidebar(): JSX.Element {
   const toggleFavoritePath = useAppStore((s) => s.toggleFavoritePath)
   const openFileTab = useAppStore((s) => s.openFileTab)
 
+  const dictionaryOpen = useDictionary((s) => s.open)
   const [wsMenuOpen, setWsMenuOpen] = useState(false)
   const [sortMenuOpen, setSortMenuOpen] = useState(false)
   const [pinnedOpen, setPinnedOpen] = useState(true)
@@ -132,7 +136,10 @@ export function Sidebar(): JSX.Element {
 
   useEffect(() => {
     // Shortly after, in case the sidebar was only just opened
-    const focus = (): void => void setTimeout(() => searchRef.current?.focus(), 60)
+    const focus = (): void => {
+      useDictionary.setState({ open: false })
+      setTimeout(() => searchRef.current?.focus(), 60)
+    }
     window.addEventListener('reves:focus-sidebar-search', focus)
     return () => window.removeEventListener('reves:focus-sidebar-search', focus)
   }, [])
@@ -557,7 +564,9 @@ export function Sidebar(): JSX.Element {
       </div>
 
       {/* Empty state if no workspace is selected */}
-      {!activeWorkspace ? (
+      {dictionaryOpen ? (
+        <DictionaryPanel />
+      ) : !activeWorkspace ? (
         <div className="flex-1 flex flex-col items-center justify-center px-5 text-center">
           <div className="w-10 h-10 rounded-lg bg-bg-elevated border border-border-default flex items-center justify-center mb-3">
             <FolderRoot className="w-5 h-5 text-accent" />
@@ -649,6 +658,15 @@ export function Sidebar(): JSX.Element {
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             </div>
+            <button
+              type="button"
+              title="Dictionary"
+              aria-label="Dictionary"
+              onClick={() => openDictionary()}
+              className="w-6 h-6 rounded flex items-center justify-center text-fg-muted hover:text-fg-primary hover:bg-bg-hover transition-colors"
+            >
+              <BookA className="w-3.5 h-3.5" />
+            </button>
           </div>
 
           {/* Search input */}

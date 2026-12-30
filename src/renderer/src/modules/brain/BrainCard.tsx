@@ -57,10 +57,11 @@ function RegionCard({ region, transmitter }: { region: Region; transmitter?: Tra
 
 function TransmitterCard({ transmitter: t }: { transmitter: Transmitter }): JSX.Element {
   const cyber = useCyber()
+  const ascii = useBrain((s) => s.ascii)
   const papers = useMemo(() => papersOf([t.about, t.works, ...t.does, ...t.conditions.map((c) => c.text)]), [t])
   return (
     <Card group="Neurotransmitters" name={t.name} detail={t.kind} papers={papers} onClose={() => useBrain.setState({ transmitter: null })}>
-      <ul className="br-key" style={{ '--tone': t.color[cyber ? 1 : 0] } as React.CSSProperties}>
+      <ul className="br-key" style={{ '--tone': ascii ? (cyber ? '#ffc2ea' : '#f2a03c') : t.color[cyber ? 1 : 0] } as React.CSSProperties}>
         {t.made.map((id) => (
           <li key={id} data-made=""><button type="button" onClick={() => useBrain.setState({ region: id })}>{regionOf(id)!.name}</button> {t.id === 'locus-ceruleus' ? 'is shown brightest' : 'makes it'}</li>
         ))}

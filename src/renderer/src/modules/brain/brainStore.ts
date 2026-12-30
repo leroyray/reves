@@ -10,6 +10,8 @@ interface BrainState {
   /** The part under the pointer */
   hover: string | null
   plane: Plane
+  /** Draw the model with characters. Remembered. */
+  ascii: boolean
   /** How much is cut away, 0 to 1 */
   cut: number
   /** Of the outer surface, 0 to 1 */
@@ -25,6 +27,7 @@ export const useBrain = create<BrainState>(() => ({
   transmitter: null,
   hover: null,
   plane: 'sagittal',
+  ascii: localStorage.getItem('reves-brain-ascii') === '1',
   cut: 0,
   opacity: 1,
   camera: START_CAMERA
