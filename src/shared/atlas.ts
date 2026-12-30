@@ -32,6 +32,14 @@ export interface Article {
   sections: ArticleSection[]
 }
 
+/** The Wikipedia article about a city, and what its panel shows of it */
+export interface CityArticle {
+  title: string
+  description: string
+  summary: string
+  image: string
+}
+
 export type EventKind = 'earthquake' | 'wildfire' | 'storm' | 'volcano' | 'ice' | 'other'
 export interface AtlasEvent {
   id: string
@@ -82,7 +90,10 @@ export interface AtlasAnswers {
   /** Where a flight has been: lat, lon */
   track: Track
   ships: Ship[]
-  keys: { ships: boolean; flights: boolean }
+  keys: { ships: boolean; flights: boolean; esri: boolean }
+  city: CityArticle
+  /** One square of Esri's satellite pictures */
+  tile: ArrayBuffer
 }
 /** The way a plane has come so far */
 export interface Track {
@@ -95,6 +106,8 @@ export type AtlasRequest =
   | { kind: 'picture'; area?: [number, number, number, number] }
   | { kind: 'facts'; iso3: string; factbook: string | null }
   | { kind: 'article'; title: string }
+  | { kind: 'city'; name: string; lat: number; lon: number }
+  | { kind: 'tile'; z: number; x: number; y: number }
   | { kind: 'weather'; points: Array<[number, number]> }
   | { kind: 'track'; id: string }
   | { kind: 'satellites' }
@@ -116,4 +129,6 @@ export interface AtlasKeys {
   /** An API client of opensky-network.org */
   flightsId?: string
   flightsSecret?: string
+  /** An access token of ArcGIS Location Platform */
+  esri?: string
 }

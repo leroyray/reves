@@ -3,7 +3,7 @@ import { createHash } from 'crypto'
 import fs from 'fs/promises'
 import path from 'path'
 import { z } from 'zod'
-import type { Article, ArticleSection, AtlasAnswer, AtlasEvent, AtlasKeys, CountryFacts, EventKind, Figure, Flight, OrbitData, Ship, Track } from '@shared/atlas'
+import type { Article, ArticleSection, AtlasAnswer, AtlasEvent, AtlasKeys, CityArticle, CountryFacts, EventKind, Figure, Flight, OrbitData, Ship, Track } from '@shared/atlas'
 
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
@@ -13,6 +13,8 @@ const requestSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('picture'), area: z.tuple([lat, lon, lat, lon]).optional() }),
   z.object({ kind: z.literal('facts'), iso3: z.string().regex(/^[A-Z]{3}$/), factbook: z.string().regex(/^[a-z-]+\/[a-z]{2}$/).nullable() }),
   z.object({ kind: z.literal('article'), title: z.string().min(1).max(120) }),
+  z.object({ kind: z.literal('city'), name: z.string().min(1).max(120), lat, lon }),
+  z.object({ kind: z.literal('tile'), z: z.number().int().min(0).max(19), x: z.number().int().min(0).max(524287), y: z.number().int().min(0).max(524287) }),
   z.object({ kind: z.literal('weather'), points: z.array(z.tuple([lat, lon])).min(1).max(590) }),
   z.object({ kind: z.literal('track'), id: z.string().regex(/^[0-9a-f]{6}$/) }),
   z.object({ kind: z.enum(['satellites', 'events', 'flights', 'ships', 'keys']) })
@@ -20,7 +22,8 @@ const requestSchema = z.discriminatedUnion('kind', [
 const keysSchema = z.object({
   ships: z.string().trim().max(200).optional(),
   flightsId: z.string().trim().max(200).optional(),
-  flightsSecret: z.string().trim().max(200).optional()
+  flightsSecret: z.string().trim().max(200).optional(),
+  esri: z.string().trim().max(1000).optional()
 })
 
 const folder = (): string => path.join(app.getPath('userData'), 'atlas')
@@ -148,7 +151,7 @@ async function article(title: string): Promise<Article> {
     getJson(`https://en.wikipedia.org/api/rest_v1/page/media-list/${encodeURIComponent(title.replace(/ /g, '_'))}`).catch(() => null)
   ])
   const page = data.query?.pages?.[0]
-  if (!page?.extract) throw new Error('Wikipedia has no article about this country under that name.')
+  if (!page?.extract) throw new Error('Wikipedia has no article about this place under that name.')
   const images = new Map<number, ArticleSection['images']>()
   for (const item of media?.items ?? []) {
     const src = item.srcset?.[0]?.src
@@ -175,6 +178,43 @@ async function article(title: string): Promise<Article> {
     return false
   })
   return { title: page.title, url: page.fullurl, sections: kept }
+}
+
+/* ---- Cities ---- */
+
+const simple = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/** The map knows a city by name and position, so the article is the one found by both */
+async function city(name: string, at: number, east: number): Promise<CityArticle> {
+  const words = name.replace(/["\\:]/g, ' ')
+  const data = await getJson(
+    'https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrlimit=10' +
+      '&prop=coordinates|pageimages|description|extracts&exintro=1&explaintext=1&exsentences=4&exlimit=max&colimit=max&pilimit=max&pithumbsize=640' +
+      `&gsrsearch=${encodeURIComponent(`${words} nearcoord:30km,${at.toFixed(4)},${east.toFixed(4)}`)}`
+  )
+  const pages: any[] = (data.query?.pages ?? []).sort((a: any, b: any) => a.index - b.index)
+  const wanted = simple(name)
+  // "Springfield, Illinois" and "Victoria (city)" are about the place called by the first part
+  const page = pages.find((p) => simple(p.title).split(/, | \(/)[0] === wanted) ?? pages.find((p) => simple(p.title).startsWith(wanted))
+  if (!page) throw new Error(`Wikipedia has no article found for ${name}.`)
+  const image = String(page.thumbnail?.source ?? '')
+  return {
+    title: page.title,
+    description: plain(page.description),
+    summary: String(page.extract ?? '').trim(),
+    image: /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(image) ? image : ''
+  }
+}
+
+/* ---- Satellite pictures from Esri, with the user's own key ---- */
+
+/** Not saved: Esri's terms do not allow keeping them */
+async function tile(z: number, x: number, y: number): Promise<ArrayBuffer> {
+  const key = (await readKeys()).esri
+  if (!key) throw new Error('Add an Esri key to see its pictures.')
+  const res = await net.fetch(`https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}?token=${encodeURIComponent(key)}`, { credentials: 'omit', signal: AbortSignal.timeout(30_000) })
+  if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error('Esri did not send the picture. Check your Esri key in Settings.')
+  return res.arrayBuffer()
 }
 
 /* ---- Weather, from Open-Meteo ---- */
@@ -368,6 +408,10 @@ export async function getAtlas(raw: unknown): Promise<AtlasAnswer<unknown>> {
       return keep(`facts-${r.iso3}`, 14 * DAY, () => facts(r.iso3, r.factbook))
     case 'article':
       return keep(`article-${createHash('sha1').update(r.title).digest('hex').slice(0, 16)}`, 7 * DAY, () => article(r.title))
+    case 'city':
+      return keep(`city-${createHash('sha1').update(JSON.stringify([r.name, r.lat.toFixed(2), r.lon.toFixed(2)])).digest('hex').slice(0, 16)}`, 7 * DAY, () => city(r.name, r.lat, r.lon))
+    case 'tile':
+      return now(tile(r.z, r.x, r.y))
     case 'weather':
       return keep(`weather-${createHash('sha1').update(JSON.stringify(r.points)).digest('hex').slice(0, 16)}`, 60 * MINUTE, () => weather(r.points))
     case 'satellites':
@@ -385,7 +429,7 @@ export async function getAtlas(raw: unknown): Promise<AtlasAnswer<unknown>> {
       return now(liveShips())
     case 'keys': {
       const keys = await readKeys()
-      return now(Promise.resolve({ ships: Boolean(keys.ships), flights: Boolean(keys.flightsId && keys.flightsSecret) }))
+      return now(Promise.resolve({ ships: Boolean(keys.ships), flights: Boolean(keys.flightsId && keys.flightsSecret), esri: Boolean(keys.esri) }))
     }
   }
 }

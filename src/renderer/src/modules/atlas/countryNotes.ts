@@ -20,7 +20,15 @@ function codesOf(value: unknown): string[] {
   })
 }
 
-export function useCountryNotes(): { byCountry: Map<string, VaultFile[]>; noted: Set<string>; notes: VaultFile[] } {
+/** What a city's notes say in their "city" property */
+export const placeName = ({ name, country }: { name: string; country: string }): string => {
+  const of = COUNTRIES.find((c) => c.code === country)?.name
+  return of ? `${name}, ${of}` : name
+}
+const citiesOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).map((v) => String(v ?? '').replace(/^\[\[|\]\]$/g, '').split('|')[0].trim().toLowerCase()).filter(Boolean)
+
+export function useCountryNotes(): { byCountry: Map<string, VaultFile[]>; byCity: Map<string, VaultFile[]>; noted: Set<string>; notes: VaultFile[] } {
   const revision = useAppStore((s) => s.indexRevision)
   const [notes, setNotes] = useState<VaultFile[]>([])
   useEffect(() => {
@@ -37,12 +45,20 @@ export function useCountryNotes(): { byCountry: Map<string, VaultFile[]>; noted:
       if (key) for (const code of new Set(codesOf(note.properties[key]))) byCountry.set(code, [...(byCountry.get(code) ?? []), note])
     }
     for (const list of byCountry.values()) list.sort((a, b) => b.modifiedAt - a.modifiedAt)
-    return { byCountry, noted: new Set(byCountry.keys()), notes }
+    const byCity = new Map<string, VaultFile[]>()
+    for (const note of notes) {
+      const key = Object.keys(note.properties ?? {}).find((k) => /^cit(y|ies)$/i.test(k))
+      if (key) for (const city of new Set(citiesOf(note.properties[key]))) byCity.set(city, [...(byCity.get(city) ?? []), note])
+    }
+    for (const list of byCity.values()) list.sort((a, b) => b.modifiedAt - a.modifiedAt)
+    return { byCountry, byCity, noted: new Set(byCountry.keys()), notes }
   }, [notes])
 }
 
 /** Makes a note in the Atlas folder. Returns its path, or null after telling the user why not. */
-export async function createCountryNote(country: Country, title: string): Promise<string | null> {
+export const createCountryNote = (country: Country, title: string): Promise<string | null> => createPlaceNote('country', country.name, title, country.name)
+
+export async function createPlaceNote(property: 'country' | 'city', value: string, title: string, instead: string): Promise<string | null> {
   const { activeWorkspace, config, notify, refreshDirectory } = useAppStore.getState()
   if (!activeWorkspace) {
     notify('Open a workspace first, so that the note has a place.', 'error')
@@ -62,11 +78,11 @@ export async function createCountryNote(country: Country, title: string): Promis
     }
     dir = next
   }
-  const stem = title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '-').slice(0, 100).replace(/[. ]+$/, '').trim() || country.name
+  const stem = title.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, '-').slice(0, 100).replace(/[. ]+$/, '').trim() || instead
   const at = (n: number): string => `${dir}${separator}${stem}${n > 1 ? ` ${n}` : ''}.md`
   let n = 1
   while ((await window.reves.fs.exists(at(n))).data) n++
-  const res = await window.reves.fs.writeFileText(at(n), `---\ncountry: ${JSON.stringify(country.name)}\n---\n\n`, false)
+  const res = await window.reves.fs.writeFileText(at(n), `---\n${property}: ${JSON.stringify(value)}\n---\n\n`, false)
   if (!res.ok) {
     notify(res.error ?? 'The note could not be made.', 'error')
     return null
@@ -75,8 +91,10 @@ export async function createCountryNote(country: Country, title: string): Promis
   return at(n)
 }
 
-/** Adds or removes the country in a note's properties. The rest of the note stays as it is. */
-export async function setCountry(path: string, country: Country, belongs: boolean): Promise<boolean> {
+export const setCountry = (path: string, country: Country, belongs: boolean): Promise<boolean> => setPlace(path, 'country', country.name, belongs)
+
+/** Adds or removes a country or city in a note's properties. The rest of the note stays as it is. */
+export async function setPlace(path: string, property: 'country' | 'city', value: string, belongs: boolean): Promise<boolean> {
   const { notify } = useAppStore.getState()
   let broken = false
   const saved = await rewriteNote(path, (now) => {
@@ -88,10 +106,13 @@ export async function setCountry(path: string, country: Country, belongs: boolea
       return null
     }
     const values = (doc.toJS() ?? {}) as Record<string, unknown>
-    const key = Object.keys(values).find((k) => /^countr(y|ies)$/i.test(k)) ?? 'country'
+    const spelled = property === 'country' ? /^countr(y|ies)$/i : /^cit(y|ies)$/i
+    const key = Object.keys(values).find((k) => spelled.test(k)) ?? property
     const had = (Array.isArray(values[key]) ? values[key] : [values[key]]).filter((v) => v !== undefined && v !== null && v !== '')
-    const next = had.filter((v) => !codesOf(v).includes(country.code))
-    if (belongs) next.push(country.name)
+    const same = property === 'country' ? codesOf : citiesOf
+    const wanted = same(value)[0]
+    const next = had.filter((v) => !same(v).includes(wanted))
+    if (belongs) next.push(value)
     if (next.length > 0) doc.set(key, next.length === 1 ? next[0] : next)
     else doc.delete(key)
     const text = Object.keys((doc.toJS() ?? {}) as object).length > 0 ? `---\n${doc.toString({ lineWidth: 0 }).replace(/\n*$/, '\n')}---\n` : ''

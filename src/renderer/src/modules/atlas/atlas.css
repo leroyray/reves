@@ -169,3 +169,17 @@
 [data-cyberpunk] :is(.at-float, .at-panel, .at-box) { border-color: var(--border-strong); }
 [data-cyberpunk] :is(.at-country h2, .at-live h2, .at-page h1) { text-shadow: var(--cy-glow); }
 [data-theme='light'] .at-feeds > div > button[aria-pressed='true'] svg { color: color-mix(in srgb, var(--feed, var(--accent)) 62%, #1a1c21); }
+
+/* The 2D map */
+.at-map { position: absolute; inset: 0; }
+.at-map.maplibregl-map { position: absolute; font: inherit; }
+.at-map .maplibregl-ctrl.maplibregl-ctrl-attrib { background: color-mix(in srgb, var(--bg-elevated) 82%, transparent); color: var(--fg-muted); font-size: 10.5px; border-radius: 0 6px 0 0; }
+.at-map .maplibregl-ctrl-bottom-left > .maplibregl-ctrl { margin: 0; max-width: calc(100cqw - 70px); }
+.at-map .maplibregl-ctrl-attrib a { color: var(--fg-secondary); }
+.at-root[data-view='2d'] .at-area { bottom: 40px; }
+.at-root[data-view='2d'][data-country] .at-top { right: 384px; }
+.at-esri { position: relative; }
+.at-esri > button { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 11px; font-size: 12px; color: var(--fg-secondary); }
+.at-esri .at-ask { position: absolute; top: calc(100% + 5px); left: 0; background: var(--bg-elevated); }
+.at-photo { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 6px; }
+.at-summary { margin: 10px 0 6px; font-size: 12.5px; line-height: 1.6; color: var(--fg-secondary); }
