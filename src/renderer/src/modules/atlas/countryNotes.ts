@@ -3,8 +3,8 @@ import type { VaultFile } from '@shared/types'
 import { isMarkdownPath } from '@shared/utils'
 import { parseDocument } from 'yaml'
 import { splitFrontmatter } from '@/modules/editor/embedUtils'
+import { rewriteNote } from '@/modules/editor/openNotes'
 import { useAppStore } from '@/store/useAppStore'
-import { flushAll } from '@/utils/flushRegistry'
 import { COUNTRIES, type Country } from './geo'
 
 /** Notes belong to a country through their "country" property, wherever they are in the workspace */
@@ -78,30 +78,30 @@ export async function createCountryNote(country: Country, title: string): Promis
 /** Adds or removes the country in a note's properties. The rest of the note stays as it is. */
 export async function setCountry(path: string, country: Country, belongs: boolean): Promise<boolean> {
   const { notify } = useAppStore.getState()
-  // The note may be open with changes that are not saved yet
-  await flushAll()
-  const res = await window.reves.fs.readFileText(path)
-  if (!res.ok || res.data === undefined) {
-    notify(res.error ?? 'The note could not be read.', 'error')
-    return false
-  }
-  const { bodyStart } = splitFrontmatter(res.data)
-  const head = res.data.slice(0, bodyStart).replace(/\r\n/g, '\n').replace(/^---[ \t]*\n/, '').replace(/\n?---[ \t]*\n*$/, '\n')
-  const doc = parseDocument(head.trim() ? head : '')
-  if (doc.errors.length > 0) {
+  let broken = false
+  const saved = await rewriteNote(path, (now) => {
+    const { bodyStart } = splitFrontmatter(now)
+    const head = now.slice(0, bodyStart).replace(/\r\n/g, '\n').replace(/^---[ \t]*\n/, '').replace(/\n?---[ \t]*\n*$/, '\n')
+    const doc = parseDocument(head.trim() ? head : '')
+    if (doc.errors.length > 0) {
+      broken = true
+      return null
+    }
+    const values = (doc.toJS() ?? {}) as Record<string, unknown>
+    const key = Object.keys(values).find((k) => /^countr(y|ies)$/i.test(k)) ?? 'country'
+    const had = (Array.isArray(values[key]) ? values[key] : [values[key]]).filter((v) => v !== undefined && v !== null && v !== '')
+    const next = had.filter((v) => !codesOf(v).includes(country.code))
+    if (belongs) next.push(country.name)
+    if (next.length > 0) doc.set(key, next.length === 1 ? next[0] : next)
+    else doc.delete(key)
+    const text = Object.keys((doc.toJS() ?? {}) as object).length > 0 ? `---\n${doc.toString({ lineWidth: 0 }).replace(/\n*$/, '\n')}---\n` : ''
+    const all = text + (bodyStart === 0 && text ? '\n' : '') + now.slice(bodyStart)
+    return now.includes('\r\n') ? all.replace(/\r?\n/g, '\r\n') : all
+  })
+  if (broken) {
     notify("This note's properties could not be read, so it was not changed.", 'error')
     return false
   }
-  const values = (doc.toJS() ?? {}) as Record<string, unknown>
-  const key = Object.keys(values).find((k) => /^countr(y|ies)$/i.test(k)) ?? 'country'
-  const now = (Array.isArray(values[key]) ? values[key] : [values[key]]).filter((v) => v !== undefined && v !== null && v !== '')
-  const next = now.filter((v) => !codesOf(v).includes(country.code))
-  if (belongs) next.push(country.name)
-  if (next.length > 0) doc.set(key, next.length === 1 ? next[0] : next)
-  else doc.delete(key)
-  const text = Object.keys((doc.toJS() ?? {}) as object).length > 0 ? `---\n${doc.toString({ lineWidth: 0 }).replace(/\n*$/, '\n')}---\n` : ''
-  const body = res.data.slice(bodyStart)
-  const saved = await window.reves.fs.writeFileText(path, text + (bodyStart === 0 && text ? '\n' : '') + body, true)
   if (!saved.ok) notify(saved.error ?? 'The note could not be saved.', 'error')
   return saved.ok
 }

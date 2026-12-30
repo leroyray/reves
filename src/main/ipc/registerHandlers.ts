@@ -10,6 +10,7 @@ import type {
 } from '@shared/types'
 import { ConfigService } from '../services/configService'
 import { FileService } from '../services/fileService'
+import { isOwnText } from '../services/noteFiles'
 import { WorkspaceService } from '../services/workspaceService'
 import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
@@ -290,6 +291,10 @@ export function registerIpcHandlers(
         )
         await indexService.indexFile(target)
       })
+  )
+
+  ipcMain.handle(IPC_CHANNELS.FS_IS_OWN_TEXT, async (_e, filePath: unknown, text: unknown) =>
+    wrap(async () => isOwnText(z.string().min(1).parse(filePath), z.string().parse(text)))
   )
 
   ipcMain.handle(

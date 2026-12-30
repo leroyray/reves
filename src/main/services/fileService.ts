@@ -2,6 +2,7 @@ import { shell } from 'electron'
 import fs from 'fs/promises'
 import path from 'path'
 import type { DeleteMode, FileInfo, FileNode, SearchResult } from '@shared/types'
+import { readText, writeText } from './noteFiles'
 import { REVES_DIR_NAME } from './workspaceService'
 
 const IGNORED_SEARCH_DIRS = new Set([REVES_DIR_NAME, '.git', 'node_modules'])
@@ -65,7 +66,7 @@ export class FileService {
     if (stat.isDirectory()) {
       throw new Error('Cannot read a folder as text.')
     }
-    return fs.readFile(safePath, 'utf-8')
+    return readText(safePath)
   }
 
   async writeFileText(
@@ -80,7 +81,7 @@ export class FileService {
       if (exists) throw new Error('File already exists.')
     }
     await fs.mkdir(path.dirname(safePath), { recursive: true })
-    await fs.writeFile(safePath, content, 'utf-8')
+    await writeText(safePath, content)
   }
 
   async createFile(

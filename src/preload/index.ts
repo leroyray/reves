@@ -82,6 +82,8 @@ export interface RevesAPI {
       content: string,
       overwrite?: boolean
     ) => Promise<OperationResult<void>>
+    /** Whether Rêves itself put this text in the file, and not another program */
+    isOwnText: (filePath: string, text: string) => Promise<OperationResult<boolean>>
     createFile: (
       parentDir: string,
       name: string,
@@ -251,6 +253,7 @@ const api: RevesAPI = {
     readFileText: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FS_READ_FILE_TEXT, filePath),
     writeFileText: (filePath, content, overwrite) =>
       ipcRenderer.invoke(IPC_CHANNELS.FS_WRITE_FILE_TEXT, filePath, content, overwrite),
+    isOwnText: (filePath, text) => ipcRenderer.invoke(IPC_CHANNELS.FS_IS_OWN_TEXT, filePath, text),
     createFile: (parentDir, name, initialContent) =>
       ipcRenderer.invoke(IPC_CHANNELS.FS_CREATE_FILE, parentDir, name, initialContent),
     createFolder: (parentDir, name) =>

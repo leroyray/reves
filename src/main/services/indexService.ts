@@ -20,6 +20,7 @@ import type { SongNote } from '@shared/music'
 import { AUDIO_RE, findCover, parseTracklist, readDetails } from './songNotes'
 import { REVES_DIR_NAME } from './workspaceService'
 import { assertPathInsideRoot } from './fileService'
+import { updateText } from './noteFiles'
 import { PdfTextService } from './pdfTextService'
 import { countMentions, foldText, kindOf, makeSnippet, parseTerms } from './mentionSearch'
 
@@ -577,13 +578,7 @@ export class IndexService {
     let updatedFiles = 0
     for (const [capturedPath, targets] of captured) {
       const notePath = capturedPath.toLowerCase() === oldPath.toLowerCase() ? newPath : capturedPath
-      let content: string
-      try {
-        content = await fs.readFile(notePath, 'utf-8')
-      } catch {
-        continue
-      }
-      const replaced = content.replace(
+      const relink = (content: string): string => content.replace(
         WIKI_LINK_RE,
         (full, embed: string, target: string, heading: string | undefined, alias: string | undefined) => {
           if (!targets.has(target.trim())) return full
@@ -595,9 +590,10 @@ export class IndexService {
           return `${embed}[[${prefix}${heading ? `#${heading}` : ''}${alias ? `|${alias}` : ''}]]`
         }
       )
-      if (replaced !== content) {
-        await fs.writeFile(notePath, replaced, 'utf-8')
-        updatedFiles++
+      try {
+        if (await updateText(notePath, relink)) updatedFiles++
+      } catch {
+        // Gone, or it cannot be written. The other notes still get their links updated.
       }
     }
 

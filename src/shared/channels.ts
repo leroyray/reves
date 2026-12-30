@@ -30,6 +30,7 @@ export const IPC_CHANNELS = {
   FS_READ_DIR: 'fs:read-dir',
   FS_READ_FILE_TEXT: 'fs:read-file-text',
   FS_WRITE_FILE_TEXT: 'fs:write-file-text',
+  FS_IS_OWN_TEXT: 'fs:is-own-text',
   FS_CREATE_FILE: 'fs:create-file',
   FS_CREATE_FOLDER: 'fs:create-folder',
   FS_RENAME: 'fs:rename',

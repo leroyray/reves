@@ -14,10 +14,10 @@ import { EditorView } from '@codemirror/view'
 import type { VaultFile } from '@shared/types'
 import { isMarkdownPath, isSamePath } from '@shared/utils'
 import { useAppStore } from '@/store/useAppStore'
-import { flushAll } from '@/utils/flushRegistry'
 import { getEmbedKind } from './embedUtils'
 import { fold, matchFile, TIER, type Match, type Ranges } from './linkMatch'
 import { blocksOf, headingsOf, headingTarget, newBlockId, type NoteBlock } from './noteAnchors'
+import { rewriteNote } from './openNotes'
 
 const MAX_SHOWN = 60
 /** An unfinished link before the cursor: ![[name#heading */
@@ -141,17 +141,16 @@ const closest = <T extends { text: string }>(items: T[], query: string): Array<{
 /** Gives a paragraph the mark that links use to find it */
 async function markBlock(path: string, text: string, block: NoteBlock, id: string): Promise<void> {
   const { notify } = useAppStore.getState()
-  // The note may be open somewhere with changes that are not saved yet
-  await flushAll()
-  const res = await window.reves.fs.readFileText(path)
-  const lines = (res.data ?? '').split('\n')
-  const line = lines[block.end]
-  if (!res.ok || line === undefined || line.replace(/\r$/, '') !== text.split('\n')[block.end].replace(/\r$/, '')) {
-    notify('That note changed in the meantime, so the link opens the note but not the paragraph.', 'error')
-    return
-  }
-  lines[block.end] = line.replace(/\s*$/, '') + ` ^${id}` + (line.endsWith('\r') ? '\r' : '')
-  const saved = await window.reves.fs.writeFileText(path, lines.join('\n'), true)
+  const saved = await rewriteNote(path, (now) => {
+    const lines = now.split('\n')
+    const line = lines[block.end]
+    if (line === undefined || line.replace(/\r$/, '') !== text.split('\n')[block.end].replace(/\r$/, '')) {
+      notify('That note changed in the meantime, so the link opens the note but not the paragraph.', 'error')
+      return null
+    }
+    lines[block.end] = line.replace(/\s*$/, '') + ` ^${id}` + (line.endsWith('\r') ? '\r' : '')
+    return lines.join('\n')
+  })
   if (!saved.ok) notify(saved.error ?? 'The paragraph could not be marked, so the link only opens the note.', 'error')
 }
 
