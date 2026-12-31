@@ -41,6 +41,14 @@
 .hm-widget-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 11px var(--font-mono); letter-spacing: .09em; text-transform: uppercase; color: var(--fg-secondary); }
 .hm-widget-body { flex: 1; min-height: 0; overflow: auto; padding: 6px 14px 12px; }
 .hm-type-graph .hm-widget-body { padding: 0; overflow: hidden; }
+.hm-type-brain .hm-widget-body,
+.hm-type-atlas .hm-widget-body { position: relative; padding: 0; overflow: hidden; }
+.hm-globe { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+.hm-globe[data-hover] { cursor: pointer; }
+.hm-globe:active { cursor: grabbing; }
+.hm-globe:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.hm-globe-label { position: absolute; z-index: 2; top: 0; left: 0; padding: 3px 8px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-elevated); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.hm-globe-label[hidden] { display: none; }
 .hm-type-search .hm-widget-body { padding: 0 6px; display: flex; align-items: center; overflow: hidden; }
 .react-grid-item > .react-resizable-handle::after { border-color: var(--accent) !important; width: 9px !important; height: 9px !important; }
 .react-grid-item.react-grid-placeholder { background: var(--accent) !important; border-radius: 12px; opacity: .22 !important; }
@@ -67,7 +75,7 @@
 
 /* Dialogs */
 .hm-overlay { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.55); }
-.hm-modal { width: min(480px, 100%); max-height: 100%; display: flex; flex-direction: column; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-default); box-shadow: 0 24px 60px rgba(0,0,0,.45); outline: none; color: var(--fg-primary); }
+.hm-modal { width: min(480px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; border-radius: 12px; background: var(--bg-elevated); border: 1px solid var(--border-default); box-shadow: 0 24px 60px rgba(0,0,0,.45); outline: none; color: var(--fg-primary); }
 .hm-modal-wide { width: min(780px, 100%); }
 .hm-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 18px; }
 .hm-modal-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -166,11 +174,17 @@
 .hm-tick { width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 6px; border: 1.5px solid var(--border-strong); color: #fff; vertical-align: middle; } .hm-tick:hover:not(:disabled) { border-color: var(--habit); } .hm-tick:disabled { opacity: .3; }
 .hm-tick[aria-checked='true'] { background: var(--habit); border-color: var(--habit); } .hm-tick svg { stroke-width: 3; }
 .hm-kinds.hm-heat-pick { padding: 6px 0; }
-.hm-heat-grid { display: flex; gap: 3px; }
-.hm-heat-days, .hm-heat-week { display: grid; grid-template-rows: 13px repeat(7, 12px); gap: 3px; flex: none; }
-.hm-heat-days { width: 27px; } .hm-heat i { font: normal 9.5px/12px var(--font-ui); color: var(--fg-muted); white-space: nowrap; } .hm-heat-week { width: 12px; }
+.hm-heat-grid { display: flex; gap: var(--gap); }
+.hm-heat-days, .hm-heat-week { display: grid; grid-template-rows: 13px repeat(7, var(--cell-h)); gap: var(--gap); flex: none; }
+.hm-heat-days { width: calc(27px - var(--gap)); align-items: center; } .hm-heat i { font: normal 9.5px/12px var(--font-ui); color: var(--fg-muted); white-space: nowrap; } .hm-heat-week { width: var(--cell-w); grid-template-columns: 100%; }
 .hm-heat span { width: 12px; height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--fg-primary) 9%, transparent); cursor: pointer; }
-.hm-heat .is-future { visibility: hidden; }
+.hm-heat-week span { width: auto; height: auto; border-radius: calc(var(--cell-h) / 4); }
+.hm-type-habits .hm-widget-body { scrollbar-gutter: stable; container-type: inline-size; }
+@container (max-width: 400px) {
+  .hm-habits thead th { padding: 2px 1px 5px; font-size: 9px; } .hm-habits td { padding: 0 1px; font-size: 10px; } .hm-tick { width: 17px; height: 17px; border-radius: 5px; }
+  .hm-habits tbody th { position: relative; gap: 5px; overflow-wrap: anywhere; } .hm-habits tbody th .hm-icon { position: absolute; right: 0; background: var(--bg-elevated); }
+}
+.hm-heat .is-outside { visibility: hidden; } .hm-heat .is-future { opacity: .4; pointer-events: none; }
 .hm-heat [data-level='1'] { background: color-mix(in srgb, var(--habit) 34%, var(--bg-elevated)); } .hm-heat [data-level='2'] { background: color-mix(in srgb, var(--habit) 56%, var(--bg-elevated)); } .hm-heat [data-level='3'] { background: color-mix(in srgb, var(--habit) 78%, var(--bg-elevated)); } .hm-heat [data-level='4'] { background: var(--habit); }
 .hm-heat-week span:hover { outline: 1.5px solid var(--fg-primary); }
 .hm-legend { display: flex; align-items: center; gap: 3px; margin-top: 7px; font-size: 10px; color: var(--fg-muted); } .hm-legend span { cursor: default; }

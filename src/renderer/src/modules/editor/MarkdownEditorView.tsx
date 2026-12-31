@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { EditorState, Compartment, type Extension } from '@codemirror/state'
+import { Annotation, EditorState, Compartment, Transaction, type Extension } from '@codemirror/state'
 import {
   EditorView,
   keymap,
@@ -52,6 +52,8 @@ import { NoteSidebar } from './NoteSidebar'
 import { editProperties, hasBrokenProperties, type PropertyEdit } from './properties'
 import { linkCompletion } from './linkCompletion'
 import { lineOf, onJump, sameHeading } from './noteAnchors'
+import { openNote, type NoteUpdate, type OpenNote } from './openNotes'
+import { changesBetween } from './textMerge'
 import { useAppStore } from '@/store/useAppStore'
 import { registerEditor, type InsertKind } from '@/utils/activeEditor'
 import { planTemplateInsert } from '@/utils/templateText'
@@ -79,6 +81,9 @@ const editorHighlightStyle = HighlightStyle.define([
 const spellcheckAttrs = (enabled: boolean): Extension =>
   EditorView.contentAttributes.of({ spellcheck: String(enabled) })
 
+/** Marks text that came from the note itself, and was not typed in this editor */
+const fromNote = Annotation.define<boolean>()
+
 interface MarkdownEditorViewProps {
   filePath: string
   /** Only the text, ready for writing. Used beside a web page. */
@@ -96,7 +101,6 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const revealInExplorer = useAppStore((s) => s.revealInExplorer)
   const togglePinPath = useAppStore((s) => s.togglePinPath)
   const toggleFavoritePath = useAppStore((s) => s.toggleFavoritePath)
-  const confirm = useAppStore((s) => s.confirm)
   const notify = useAppStore((s) => s.notify)
 
   const [content, setContent] = useState('')
@@ -122,9 +126,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const modeCompartmentRef = useRef(new Compartment())
   const lineNumCompartmentRef = useRef(new Compartment())
   const spellcheckCompartmentRef = useRef(new Compartment())
-  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const latestContentRef = useRef('')
-  const savedContentRef = useRef('')
+  const noteRef = useRef<OpenNote | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const isDirty = content !== savedContent
@@ -132,66 +134,43 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const isPinned = pinnedPaths.some((p) => isSamePath(p, filePath))
   const fileName = filePath.replace(/\\/g, '/').split('/').pop() ?? filePath
 
-  const writeQueueRef = useRef<Promise<void>>(Promise.resolve())
-  const recentWritesRef = useRef<string[]>([])
-
   const openImage = useCallback((src: string, alt: string) => setLightbox({ src, alt }), [])
   const closeImage = useCallback(() => setLightbox(null), [])
 
-  const saveFile = useCallback(
-    async (textToSave?: string) => {
-      const targetText = textToSave ?? latestContentRef.current
-      // Writes run one after another so an older version can never land last
-      const run = async (): Promise<void> => {
-        if (targetText === savedContentRef.current) return
-        setSaving(true)
-        recentWritesRef.current = [...recentWritesRef.current.slice(-4), targetText]
-        const res = await window.reves.fs.writeFileText(filePath, targetText, true)
-        setSaving(false)
-        if (!res.ok) {
-          notify(res.error ?? 'Failed to save note.', 'error')
-          return
-        }
-        savedContentRef.current = targetText
-        setSavedContent(targetText)
-        setLastSavedAt(Date.now())
-      }
-      writeQueueRef.current = writeQueueRef.current.then(run, run)
-      await writeQueueRef.current
-    },
-    [filePath, notify]
-  )
+  const saveFile = useCallback(async () => noteRef.current?.save(), [])
 
-  // Load initial file content
+  // The note is shared with other editors that have it open
+  const onNoteUpdate = useCallback((update: NoteUpdate) => {
+    const note = noteRef.current
+    if (!note?.loaded) return
+    setContent(note.latest)
+    setSavedContent(note.saved)
+    setSaving(note.saving)
+    setLastSavedAt(note.lastSavedAt)
+    const view = viewRef.current
+    if (update === 'state' || !view) return
+    view.dispatch({
+      changes: changesBetween(view.state.doc.toString(), note.latest.replace(/\r\n/g, '\n')),
+      annotations: [fromNote.of(true), Transaction.addToHistory.of(update === 'text')],
+      filter: false
+    })
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    window.reves.fs.readFileText(filePath).then((res) => {
+    const note = openNote(filePath, onNoteUpdate)
+    noteRef.current = note
+    void note.ready.then(() => {
       if (cancelled) return
-      if (res.ok && typeof res.data === 'string') {
-        latestContentRef.current = res.data
-        savedContentRef.current = res.data
-        setContent(res.data)
-        setSavedContent(res.data)
-      } else {
-        notify(res.error ?? 'Could not read note.', 'error')
-      }
+      onNoteUpdate('state')
       setLoading(false)
     })
     return () => {
       cancelled = true
-      if (autoSaveTimerRef.current) {
-        clearTimeout(autoSaveTimerRef.current)
-      }
-      // Flush unsaved changes if autoSave is enabled
-      if (
-        useAppStore.getState().config.settings.autoSave &&
-        latestContentRef.current !== savedContentRef.current
-      ) {
-        window.reves.fs.writeFileText(filePath, latestContentRef.current, true).catch(() => {})
-      }
+      note.detach(onNoteUpdate)
     }
-  }, [filePath, notify])
+  }, [filePath, onNoteUpdate])
 
   // Save when the window loses focus or closes, not only after the typing pause
   useEffect(() => {
@@ -202,7 +181,8 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       if (useAppStore.getState().config.settings.autoSave) await saveFile()
     }
     const onBlur = (): void => {
-      if (useAppStore.getState().config.settings.autoSave) void saveFile()
+      // Saving would settle an open question about an outside change
+      if (useAppStore.getState().config.settings.autoSave && !noteRef.current?.asking) void saveFile()
     }
     window.addEventListener('blur', onBlur)
     const unregister = registerFlusher(flush)
@@ -211,49 +191,6 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       unregister()
     }
   }, [saveFile])
-
-  // Follow changes made to this note outside the editor (link updates, other apps, sync)
-  useEffect(() => {
-    let asking = false
-    return window.reves.fs.onChange(async (event) => {
-      if (asking || event.event === 'unlink' || !isSamePath(event.path, filePath)) return
-      const res = await window.reves.fs.readFileText(filePath)
-      if (!res.ok || typeof res.data !== 'string') return
-      const disk = res.data
-      if (disk === savedContentRef.current || recentWritesRef.current.includes(disk)) return
-      if (latestContentRef.current !== savedContentRef.current) {
-        if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
-        asking = true
-        const reload = await confirm({
-          title: 'Note changed on disk',
-          message: 'Another program changed this note while you had unsaved edits.',
-          confirmLabel: 'Load Disk Version',
-          cancelLabel: 'Keep My Edits',
-          variant: 'warning'
-        })
-        asking = false
-        if (!reload) {
-          savedContentRef.current = disk
-          setSavedContent(disk)
-          await saveFile()
-          return
-        }
-      }
-      savedContentRef.current = disk
-      latestContentRef.current = disk
-      setSavedContent(disk)
-      setContent(disk)
-      const view = viewRef.current
-      if (view) {
-        const text = disk.replace(/\r\n/g, '\n')
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: text },
-          selection: { anchor: Math.min(view.state.selection.main.anchor, text.length) },
-          filter: false
-        })
-      }
-    })
-  }, [filePath, confirm, saveFile])
 
   // Load backlinks and vault files for autocomplete
   useEffect(() => {
@@ -271,17 +208,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const [vaultFiles, setVaultFiles] = useState<VaultFile[]>([])
 
   /** Takes over new text, from the editor or the properties, and saves it after a pause */
-  const noteChanged = useCallback(
-    (next: string) => {
-      latestContentRef.current = next
-      setContent(next)
-      const { autoSave, autoSaveDelayMs } = useAppStore.getState().config.settings
-      if (!autoSave) return
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
-      autoSaveTimerRef.current = setTimeout(() => void saveFile(next), autoSaveDelayMs)
-    },
-    [saveFile]
-  )
+  const noteChanged = useCallback((next: string) => noteRef.current?.change(next, onNoteUpdate), [onNoteUpdate])
 
   /** Earlier texts of the note, for undoing property changes while reading */
   const readingUndoRef = useRef<Array<{ before: string; after: string }>>([])
@@ -292,7 +219,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
   const editProperty = useCallback(
     (edit: PropertyEdit) => {
       const view = viewRef.current
-      const before = latestContentRef.current
+      const before = noteRef.current?.latest ?? ''
       const change = editProperties(view ? view.state.doc.toString() : before.replace(/\r\n/g, '\n'), edit)
       if (!change) {
         notify("This note's properties could not be read, so nothing was changed. You can fix them in Source.", 'error')
@@ -326,7 +253,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
     }
     const last = readingUndoRef.current.pop()
     // Not when another program changed the note since
-    if (last && last.after === latestContentRef.current) noteChanged(last.before)
+    if (last && last.after === noteRef.current?.latest) noteChanged(last.before)
   }, [noteChanged])
 
   const insertIntoView = useCallback((view: EditorView, text: string, kind: InsertKind) => {
@@ -395,8 +322,7 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
       return true
     }
 
-    const usesCrlf = latestContentRef.current.includes('\r\n')
-    const doc = latestContentRef.current.replace(/\r\n/g, '\n')
+    const doc = (noteRef.current?.latest ?? '').replace(/\r\n/g, '\n')
     const state = EditorState.create({
       doc,
       // Start in the text, not in the hidden properties
@@ -464,10 +390,10 @@ export function MarkdownEditorView({ filePath, compact = false }: MarkdownEditor
           ...searchKeymap
         ]),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.docChanged && !update.transactions.some((tr) => tr.annotation(fromNote))) {
             // Keep Windows line endings in files that already use them
             const text = update.state.doc.toString()
-            const next = usesCrlf ? text.replace(/\n/g, '\r\n') : text
+            const next = noteRef.current?.crlf ? text.replace(/\n/g, '\r\n') : text
             noteChanged(next)
           }
         })

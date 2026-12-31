@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { AtlasEvent, EventKind, Flight, Ship } from '@shared/atlas'
-import { createAsciiEarth, type EarthColours } from '@/modules/radio/asciiEarth'
-import { angle, between, drawEarth, DASH, drawHalo, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
+import { createAsciiEarth } from '@/modules/radio/asciiEarth'
+import { angle, between, drawEarth, DASH, strokeNeon, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
 import { useAppStore } from '@/store/useAppStore'
 import { noise, useAccent, useCyber, wantsStillness } from '@/theme/cyber'
 import { ask, openCountry, useAtlas, type FeedId, type Followed, type Sat } from './atlasStore'
 import { createBorderLines } from './borderLines'
+import { earthColours, mix } from './earthColours'
 import { areaAt, CITIES, coarseMap, CONTINENTS, COUNTRIES, countryOf, fineMap, loadFineMap, OCEANS, shapeAt, shapeOf, WEATHER_CITIES, zoomFor, type Area, type City, type Country, type Shape } from './geo'
 import { createSkin, type Skin } from './skin'
 import { flightAt, lifted, orbitOf, satelliteAt } from './tracking'
@@ -23,15 +24,6 @@ export const FEED_COLOURS = {
   cyber: { flights: '#ff8ac6', ships: '#7f9fff', satellites: '#cdb0ff', events: '#ffd99a' }
 } satisfies Record<string, Record<FeedId, string>>
 const EVENT_SIZE: Record<EventKind, number> = { earthquake: 3.4, wildfire: 3, storm: 4.5, volcano: 4, ice: 2.4, other: 3 }
-
-const mix = (a: string, b: string, share: number): string => {
-  const [p, q] = [a, b].map((c) => [1, 3, 5].map((i) => parseInt(c.trim().slice(i, i + 2), 16)))
-  return `#${p.map((v, i) => Math.round(v + (q[i] - v) * share).toString(16).padStart(2, '0')).join('')}`
-}
-const earthColours = (accent: string, text: string, cyber: boolean): EarthColours =>
-  cyber
-    ? { sea: '#6f6bff', land: '#ff7cc4', desert: '#ffc98f', ice: '#e4d9ff', city: '#ffd99a', air: '#b18cff', text }
-    : { sea: accent, land: mix(accent, text, 0.35), desert: mix(accent, text, 0.6), ice: mix(accent, text, 0.85), city: text, air: accent, text }
 
 /** A small satellite: a body with a dish, between two solar panels. Drawn once for each size and color, then stamped. */
 const stamps = new Map<string, HTMLCanvasElement>()
@@ -383,20 +375,23 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       if (isDrawn) drawEarth(ctx, v, lineInk, false, solid, m.zoom > 1.6, dashed)
       else {
         if (s.look === 'ascii') {
-          drawHalo(ctx, v, ink)
-          asciiEarth(ctx, { view: v, width, height, dpr: ratio, colours: earthColours(s.accent, text, s.cyber), small: false, time: still ? 0 : now / 1000, colourAt: heat ? (lat, lon) => heatColour(heatAt(heat, { lat, lon }), neon) : undefined })
+          asciiEarth(ctx, { view: v, width, height, dpr: ratio, colours: earthColours(s.accent, text, s.cyber), evenGlow: true, small: false, time: still ? 0 : now / 1000, colourAt: heat ? (lat, lon) => heatColour(heatAt(heat, { lat, lon }), neon) : undefined })
         }
         ctx.lineJoin = 'round'
         for (const [paths, dash] of [[solid, []], [dashed, DASH]] as const) {
           if (paths.length === 0) continue
           const { front } = trace(paths, project)
           ctx.setLineDash(dash as number[])
-          ctx.strokeStyle = s.look === 'ascii' ? edge : '#000000'
-          ctx.globalAlpha = s.look === 'ascii' ? 0.75 : 0.25
-          ctx.lineWidth = s.look === 'ascii' ? 3 : 2.4
+          if (s.look === 'ascii') {
+            strokeNeon(ctx, front, ink, thin)
+            continue
+          }
+          ctx.strokeStyle = '#000000'
+          ctx.globalAlpha = 0.25
+          ctx.lineWidth = 2.4
           ctx.stroke(front)
-          ctx.strokeStyle = s.look === 'ascii' ? ink.coast : '#ffffff'
-          ctx.globalAlpha = s.look === 'ascii' ? 0.9 : 0.78
+          ctx.strokeStyle = '#ffffff'
+          ctx.globalAlpha = 0.78
           ctx.lineWidth = thin
           ctx.stroke(front)
         }
@@ -476,7 +471,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       }
 
       if (heat) {
-        const sun = '#ffc93c'
+        const [sun, paleSun] = s.cyber ? ['#ff9ad5', '#b8327f'] : ['#ffc93c', '#c77700']
         WEATHER_CITIES.forEach((c, i) => {
           const [x, y, depth] = project(cityVec[i])
           const reading = heat.cities[i]
@@ -484,7 +479,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
           ctx.globalAlpha = Math.min(1, depth * 2)
           ctx.shadowColor = edge
           ctx.shadowBlur = 4 * ratio
-          drawSky(ctx, skyOf(reading), x - 13, y, isLight ? '#3b4354' : '#ffffff', isLight ? '#c77700' : sun)
+          drawSky(ctx, skyOf(reading), x - 13, y, isLight ? '#3b4354' : '#ffffff', isLight ? paleSun : sun)
           ctx.shadowBlur = 0
           say(`${Math.round(s.unit === 'F' ? reading[0] * 1.8 + 32 : reading[0])}°`, x + 1, y, 13, Math.min(1, depth * 2), { bold: true, left: true })
           if (m.zoom > 1.8) say(c.name, x, y + 17, 10.5, 0.95)
@@ -971,6 +966,12 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       canvas.removeEventListener('keydown', key)
       globe.current = null
       controls.current = null
+      // Only once the canvases are out of the page, as React can start a page twice on the same ones
+      setTimeout(() => {
+        if (canvas.isConnected) return
+        skin?.free()
+        borderLines?.free()
+      })
     }
   }, [])
 

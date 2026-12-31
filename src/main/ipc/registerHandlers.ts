@@ -10,13 +10,17 @@ import type {
 } from '@shared/types'
 import { ConfigService } from '../services/configService'
 import { FileService } from '../services/fileService'
+import { isOwnText } from '../services/noteFiles'
 import { WorkspaceService } from '../services/workspaceService'
 import { WatcherService } from '../services/watcherService'
 import { IndexService } from '../services/indexService'
 import { DashboardService, getDeviceLocation } from '../services/dashboardService'
 import { getAtlas, saveAtlasKeys } from '../services/atlasService'
+import { addCardMedia, callFlashcards, cardMediaPath, exportDeck, importDeck } from '../services/flashcardService'
 import { loadRadio, saveRadio } from '../services/radioService'
+import { changeGuard, checkProxy, guardState, updateLists } from '../services/webGuard'
 import { actOnDownload, listDownloads, loadBrowser, saveBrowser, selectedText, signOutEverywhere } from '../services/browserService'
+import { allowSaving, answerOffer, copyPassword, editLogin, fillLogin, listPasswords, removeLogin, revealPassword, switchPasswords } from '../services/passwordService'
 import { answerSite, forgetSites, listSites, setSite } from '../services/sitePermissions'
 
 const SettingsPatchSchema = z
@@ -60,7 +64,8 @@ const SettingsPatchSchema = z
     weekStartsMonday: z.boolean().optional(),
     graphStyle: z.enum(['auto', 'simple', 'space', 'ascii']).optional(),
     graphNodeSize: z.enum(['file', 'links', 'uniform']).optional(),
-    graphGlitter: z.boolean().optional()
+    graphGlitter: z.boolean().optional(),
+    railOrder: z.array(z.string().max(40)).max(50).optional()
   })
   .strict()
 
@@ -289,6 +294,10 @@ export function registerIpcHandlers(
       })
   )
 
+  ipcMain.handle(IPC_CHANNELS.FS_IS_OWN_TEXT, async (_e, filePath: unknown, text: unknown) =>
+    wrap(async () => isOwnText(z.string().min(1).parse(filePath), z.string().parse(text)))
+  )
+
   ipcMain.handle(
     IPC_CHANNELS.FS_CREATE_FILE,
     async (_e, parentDir: unknown, name: unknown, initialContent?: unknown) =>
@@ -470,6 +479,44 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.RADIO_LOAD, async () => wrap(loadRadio))
   ipcMain.handle(IPC_CHANNELS.RADIO_SAVE, async (_e, data: unknown) => wrap(async () => saveRadio(data)))
 
+  // Flashcards
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_CALL, async (_e, call: unknown, args: unknown) => wrap(() => callFlashcards(requireActiveRoot(), call, args)))
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_PICK, async () => {
+    const result = await dialog.showOpenDialog(getWindow() ?? undefined!, {
+      title: 'Import an Anki deck',
+      properties: ['openFile'],
+      filters: [{ name: 'Anki decks', extensions: ['apkg', 'colpkg'] }]
+    })
+    return result.canceled || !result.filePaths[0] ? { ok: false, cancelled: true } : { ok: true, data: result.filePaths[0] }
+  })
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_IMPORT, async (_e, file: unknown, progress: unknown) =>
+    wrap(() => importDeck(requireActiveRoot(), z.string().regex(/\.(apkg|colpkg)$/i).parse(file), z.boolean().parse(progress)))
+  )
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_EXPORT, async (_e, raw: unknown, name: unknown) => {
+    const choice = z.object({ deckId: z.number().int().nullable(), progress: z.boolean(), media: z.boolean() }).parse(raw)
+    const suggested = z.string().max(500).parse(name).replace(/::/g, ' - ').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 100)
+    const root = requireActiveRoot()
+    const result = await dialog.showSaveDialog(getWindow() ?? undefined!, {
+      title: 'Export flashcards',
+      defaultPath: path.join(app.getPath('documents'), `${suggested || 'Flashcards'}.apkg`),
+      filters: [{ name: 'Anki deck', extensions: ['apkg'] }]
+    })
+    if (result.canceled || !result.filePath) return { ok: false, cancelled: true }
+    return wrap(async () => ({ ...(await exportDeck(root, result.filePath, choice)), file: result.filePath }))
+  })
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_ADD_MEDIA, async (_e, name: unknown, source: unknown) =>
+    wrap(() => addCardMedia(requireActiveRoot(), z.string().min(1).max(300).parse(name), z.union([z.string().min(1), z.instanceof(Uint8Array)]).parse(source)))
+  )
+  ipcMain.handle(IPC_CHANNELS.FLASHCARDS_OPEN_MEDIA, async (_e, name: unknown) =>
+    wrap(async () => {
+      const file = cardMediaPath(requireActiveRoot(), z.string().parse(name))
+      // Files come from other people's decks: only sound and video may be handed to another program
+      if (!file || !/\.(mp3|wav|flac|ogg|oga|opus|m4a|aac|wma|aiff?|amr|3gpp?|spx|mp2|mp4|m4v|webm|mkv|mov|ogv|avi|mpe?g|flv)$/i.test(file)) throw new Error('This file cannot be opened.')
+      const problem = await shell.openPath(file)
+      if (problem) throw new Error(problem)
+    })
+  )
+
   // Web browser
   ipcMain.handle(IPC_CHANNELS.BROWSER_LOAD, async () => wrap(loadBrowser))
   ipcMain.handle(IPC_CHANNELS.BROWSER_SAVE, async (_e, data: unknown) => wrap(async () => saveBrowser(data)))
@@ -482,6 +529,10 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC_CHANNELS.BROWSER_ANSWER, async (_e, id: unknown, to: unknown) =>
     wrap(async () => answerSite(z.number().int().parse(id), z.enum(['allow', 'block']).nullable().parse(to)))
   )
+  ipcMain.handle(IPC_CHANNELS.BROWSER_GUARD, async () => wrap(async () => guardState()))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_GUARD_SET, async (_e, change: unknown) => wrap(async () => changeGuard(change)))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_LISTS_UPDATE, async () => wrap(updateLists))
+  ipcMain.handle(IPC_CHANNELS.BROWSER_PROXY_CHECK, async () => wrap(checkProxy))
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOADS, async () => wrap(listDownloads))
   ipcMain.handle(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, async (e, id: unknown, action: unknown) =>
     wrap(async () => actOnDownload(z.number().int().parse(id), z.enum(['show', 'cancel', 'remove', 'drag']).parse(action), e.sender))
@@ -490,6 +541,28 @@ export function registerIpcHandlers(
     wrap(async () => fileService.importFiles(requireActiveRoot(), z.string().min(1).parse(targetDir), z.array(z.string().min(1)).max(1000).parse(sources)))
   )
   ipcMain.handle(IPC_CHANNELS.BROWSER_SELECTION, async (_e, id: unknown) => wrap(async () => selectedText(z.number().int().parse(id))))
+
+  // Saved logins. Only the app's own window may ask, never a website.
+  const forApp = <T>(channel: string, run: (...args: unknown[]) => Promise<T>): void =>
+    ipcMain.handle(channel, async (e, ...args: unknown[]) =>
+      wrap(async () => {
+        const win = getWindow()
+        if (!win || e.senderFrame !== win.webContents.mainFrame) throw new Error('Not allowed.')
+        return run(...args)
+      })
+    )
+  const loginId = z.string().min(1).max(100)
+  forApp(IPC_CHANNELS.PASSWORDS_LIST, listPasswords)
+  forApp(IPC_CHANNELS.PASSWORDS_SWITCH, async (on) => switchPasswords(z.boolean().parse(on)))
+  forApp(IPC_CHANNELS.PASSWORDS_FILL, async (page, id) => fillLogin(z.number().int().parse(page), loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_OFFER, async (id, answer) => answerOffer(z.number().int().parse(id), z.enum(['save', 'never', 'no']).parse(answer)))
+  forApp(IPC_CHANNELS.PASSWORDS_REVEAL, async (id) => revealPassword(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_COPY, async (id) => copyPassword(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_EDIT, async (id, to) =>
+    editLogin(loginId.parse(id), z.object({ user: z.string().trim().max(500), password: z.string().max(2000).optional() }).parse(to))
+  )
+  forApp(IPC_CHANNELS.PASSWORDS_REMOVE, async (id) => removeLogin(loginId.parse(id)))
+  forApp(IPC_CHANNELS.PASSWORDS_ALLOW, async (site) => allowSaving(z.string().max(300).parse(site)))
 
   // Knowledge Index, Links, Search & Graph (Phase 2)
   ipcMain.handle(IPC_CHANNELS.INDEX_SEARCH_ALL, async (_e, query: unknown, limit?: unknown) =>

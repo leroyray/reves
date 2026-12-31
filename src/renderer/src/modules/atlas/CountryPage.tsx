@@ -32,8 +32,43 @@ function chaptersOf({ sections }: Article): { intro: ArticleSection | null; chap
 
 /** A country's full page, from its Wikipedia article */
 export function CountryPage({ country }: { country: Country }): JSX.Element {
-  const openWeb = useAppStore((s) => s.openWeb)
   const { facts, error: factError } = useFacts(country)
+  return (
+    <PlacePage
+      name={country.name}
+      under={country.official === country.name ? country.subregion || country.region : country.official}
+      title={country.article}
+      back={useAtlas.getState().view === '2d' ? 'Back to the map' : 'Back to the globe'}
+      onBack={() => useAtlas.setState({ page: null })}
+      onNotes={() => {
+        openCountry(country, 'notes')
+        useAtlas.setState({ page: null })
+      }}
+      aside={
+        <>
+          <Flag country={country} />
+          <h2>{country.name}</h2>
+          <FactList country={country} facts={facts} isLoading={!facts && !factError} />
+        </>
+      }
+    />
+  )
+}
+
+interface PlacePageProps {
+  name: string
+  under: string
+  /** The article's name on Wikipedia, or null while it is looked up */
+  title: string | null
+  lookupError?: string
+  retryLookup?: () => void
+  back: string
+  onBack: () => void
+  onNotes: () => void
+  aside: React.ReactNode
+}
+export function PlacePage({ name, under, title, lookupError, retryLookup, back, onBack, onNotes, aside }: PlacePageProps): JSX.Element {
+  const openWeb = useAppStore((s) => s.openWeb)
   const [article, setArticle] = useState<Article | null>(null)
   const [error, setError] = useState('')
   const [round, setRound] = useState(0)
@@ -46,14 +81,15 @@ export function CountryPage({ country }: { country: Country }): JSX.Element {
     setArticle(null)
     setError('')
     scroller.current?.scrollTo(0, 0)
-    ask({ kind: 'article', title: country.article }).then(
+    if (!title) return
+    ask({ kind: 'article', title }).then(
       ({ data }) => !cancelled && setArticle(data),
       (err: Error) => !cancelled && setError(err.message)
     )
     return () => {
       cancelled = true
     }
-  }, [country, round])
+  }, [title, round])
   const content = useMemo(() => article && chaptersOf(article), [article])
 
   const onScroll = (): void => {
@@ -73,8 +109,8 @@ export function CountryPage({ country }: { country: Country }): JSX.Element {
   return (
     <div className="at-page">
       <nav className="at-page-bar">
-        <button type="button" className="hm-btn" onClick={() => useAtlas.setState({ page: null })}><ArrowLeft className="w-3.5 h-3.5" /> Back to the globe</button>
-        <button type="button" className="hm-btn" onClick={() => { openCountry(country, 'notes'); useAtlas.setState({ page: null }) }}><NotebookPen className="w-3.5 h-3.5" /> Notes</button>
+        <button type="button" className="hm-btn" onClick={onBack}><ArrowLeft className="w-3.5 h-3.5" /> {back}</button>
+        <button type="button" className="hm-btn" onClick={onNotes}><NotebookPen className="w-3.5 h-3.5" /> Notes</button>
       </nav>
       <div className="at-page-scroll" ref={scroller} onScroll={onScroll}>
         <div className="at-page-grid">
@@ -85,9 +121,10 @@ export function CountryPage({ country }: { country: Country }): JSX.Element {
             ))}
           </nav>
           <article>
-            <h1>{country.name}</h1>
-            <p className="at-official">{country.official === country.name ? country.subregion || country.region : country.official}</p>
-            {!content && !error && <div className="at-loading" role="status">Loading the article…</div>}
+            <h1>{name}</h1>
+            <p className="at-official">{under}</p>
+            {lookupError && <p className="at-error">{lookupError} <button type="button" onClick={retryLookup}><RefreshCw /> Try again</button></p>}
+            {!content && !error && !lookupError && <div className="at-loading" role="status">Loading the article…</div>}
             {error && <p className="at-error">{error} <button type="button" onClick={() => setRound(round + 1)}><RefreshCw /> Try again</button></p>}
             {content?.intro && paragraphs(content.intro.text)}
             {content?.chapters.map((c) => (
@@ -111,9 +148,7 @@ export function CountryPage({ country }: { country: Country }): JSX.Element {
             )}
           </article>
           <aside className="at-box">
-            <Flag country={country} />
-            <h2>{country.name}</h2>
-            <FactList country={country} facts={facts} isLoading={!facts && !factError} />
+            {aside}
           </aside>
         </div>
       </div>

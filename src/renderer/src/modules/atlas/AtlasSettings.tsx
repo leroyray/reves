@@ -37,6 +37,12 @@ export function AtlasSettings({ folders }: { folders: string[] }): JSX.Element {
         </select>
       </SettingRow>
       <Keys
+        label="Satellite map"
+        description="Optional. The 2D map's satellite view is sharper with a free Esri (ArcGIS Location Platform) API key. It is stored encrypted on this computer."
+        isSet={keys.esri}
+        fields={[['esri', 'Key']]}
+      />
+      <Keys
         label="Ships"
         description="Ships need a free key from aisstream.io. It is stored encrypted on this computer."
         isSet={keys.ships}

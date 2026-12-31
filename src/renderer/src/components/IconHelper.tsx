@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  Brain,
   Table2,
   Compass,
   File,
@@ -8,6 +9,7 @@ import {
   FileImage,
   FileText,
   FileVideo,
+  GalleryVerticalEnd,
   Globe,
   Home,
   Music,
@@ -40,6 +42,10 @@ export function ModuleIcon({
       return <Globe className={className} />
     case 'browser':
       return <Compass className={className} />
+    case 'flashcards':
+      return <GalleryVerticalEnd className={className} />
+    case 'brain':
+      return <Brain className={className} />
     case 'settings':
       return <Settings className={className} />
     default:

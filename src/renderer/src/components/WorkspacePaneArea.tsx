@@ -16,6 +16,7 @@ import { NotesHubView } from '@/modules/NotesHubView'
 import { GraphView } from '@/modules/GraphView'
 import { BrowserView } from '@/modules/browser/BrowserView'
 import { RadioView } from '@/modules/radio/RadioView'
+import { FlashcardsView } from '@/modules/flashcards/FlashcardsView'
 import { MusicView } from '@/modules/music/MusicView'
 import { DashboardView } from '@/modules/home/DashboardView'
 import { useDashboardStore } from '@/modules/home/dashboardStore'
@@ -29,6 +30,8 @@ function getTabExtension(tab: TabItem): string {
 
 // Its maps are large, so they load only when the page is opened
 const AtlasView = lazy(() => import('@/modules/atlas/AtlasView').then((m) => ({ default: m.AtlasView })))
+
+const BrainView = lazy(() => import('@/modules/brain/BrainView').then((m) => ({ default: m.BrainView })))
 
 interface LeafPaneViewProps {
   pane: LeafPane
@@ -315,10 +318,20 @@ function LeafPaneView({ pane, totalPanes, isActivePane }: LeafPaneViewProps): JS
           <MusicView />
         ) : activeTab.moduleId === 'radio' ? (
           <RadioView />
+        ) : activeTab.moduleId === 'flashcards' ? (
+          <ErrorBoundary fallbackTitle="Your flashcards could not be displayed">
+            <FlashcardsView />
+          </ErrorBoundary>
         ) : activeTab.moduleId === 'atlas' ? (
           <ErrorBoundary fallbackTitle="The Atlas could not be displayed">
             <Suspense fallback={null}>
               <AtlasView />
+            </Suspense>
+          </ErrorBoundary>
+        ) : activeTab.moduleId === 'brain' ? (
+          <ErrorBoundary fallbackTitle="The Brain Atlas could not be displayed">
+            <Suspense fallback={null}>
+              <BrainView />
             </Suspense>
           </ErrorBoundary>
         ) : activeTab.moduleId ? (

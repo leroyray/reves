@@ -21,7 +21,7 @@ for (let i = 0; i < 256; i++) {
 }
 
 /** Recolours pixels in place. Bright warm parts keep some yellow and blue parts some blue, so pictures stay recognisable. */
-function grade(px: Uint8ClampedArray, low: number, high: number, lift: number, top: number): void {
+function grade(px: Uint8ClampedArray, low: number, high: number, lift: number, top: number, natural: number): void {
   const scale = (255 * top) / Math.max(1, high - low)
   for (let i = 0; i < px.length; i += 4) {
     const [r, g, b] = [px[i], px[i + 1], px[i + 2]]
@@ -30,9 +30,9 @@ function grade(px: Uint8ClampedArray, low: number, high: number, lift: number, t
     const warm = Math.max(0, Math.min(0.6, (Math.min(r, g) - b) / 130)) * (lum / 255)
     const cold = Math.max(0, Math.min(0.45, (b - r) / 200))
     const rest = 1 - warm - cold
-    px[i] = (GRADE[at] * rest + 255 * warm + 122 * cold * (0.4 + lum / 255)) * lift
-    px[i + 1] = (GRADE[at + 1] * rest + 206 * warm + 138 * cold * (0.4 + lum / 255)) * lift
-    px[i + 2] = (GRADE[at + 2] * rest + 128 * warm + 255 * cold * (0.4 + lum / 255)) * lift
+    px[i] = (GRADE[at] * rest + 255 * warm + 122 * cold * (0.4 + lum / 255)) * lift * (1 - natural) + r * natural
+    px[i + 1] = (GRADE[at + 1] * rest + 206 * warm + 138 * cold * (0.4 + lum / 255)) * lift * (1 - natural) + g * natural
+    px[i + 2] = (GRADE[at + 2] * rest + 128 * warm + 255 * cold * (0.4 + lum / 255)) * lift * (1 - natural) + b * natural
   }
 }
 
@@ -76,6 +76,14 @@ export interface PaintOptions {
   minRange?: number
   /** How far up the palette the brightest parts go, 0 to 1. Lower keeps text on top readable. */
   top?: number
+  /** Opacity of the picture behind the characters */
+  under?: number
+  /** Opacity of the characters */
+  ink?: number
+  /** Strength of the soft glow laid over everything */
+  bloom?: number
+  /** How much of the picture's own colour survives the recolouring, 0 to 1 */
+  natural?: number
 }
 
 /**
@@ -94,7 +102,7 @@ export function createAsciiPainter(canvas: HTMLCanvasElement): (
   let low = -1
   let high = -1
 
-  return (source, sw, sh, { cell, position = 50, minRange = 90, top = 0.88 }) => {
+  return (source, sw, sh, { cell, position = 50, minRange = 90, top = 0.88, under: behind = 0.46, ink = 1, bloom = 0.14, natural = 0 }) => {
     const { clientWidth, clientHeight } = canvas
     if (!clientWidth || !clientHeight || !sw || !sh) return true
     const ratio = Math.min(2, window.devicePixelRatio || 1)
@@ -164,25 +172,26 @@ export function createAsciiPainter(canvas: HTMLCanvasElement): (
       const g = Math.round(v * top * steps)
       if (g > 0) ctx.drawImage(sheet, g * cw, 0, cw, ch, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch)
     }
-    grade(px, low, high, 1.18, top)
+    grade(px, low, high, 1.18, top, natural)
     cells.putImageData(small, 0, 0)
-    grade(large.data, low, high, 1, top)
+    grade(large.data, low, high, 1, top, natural)
     under.putImageData(large, 0, 0)
 
     // Colour the characters, then slide the picture in behind them
     ctx.globalCompositeOperation = 'source-in'
     ctx.imageSmoothingEnabled = false
+    ctx.globalAlpha = ink
     ctx.drawImage(cells.canvas, 0, 0, cols * cw, rows * ch)
     ctx.imageSmoothingEnabled = true
     ctx.globalCompositeOperation = 'destination-over'
-    ctx.globalAlpha = 0.46
+    ctx.globalAlpha = behind
     ctx.drawImage(under.canvas, 0, 0, W, H)
     ctx.globalAlpha = 1
     ctx.fillStyle = '#07050d'
     ctx.fillRect(0, 0, W, H)
     // Bloom: the coarse colours, smoothed over everything
     ctx.globalCompositeOperation = 'lighter'
-    ctx.globalAlpha = 0.14
+    ctx.globalAlpha = bloom
     ctx.drawImage(cells.canvas, 0, 0, cols * cw, rows * ch)
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'

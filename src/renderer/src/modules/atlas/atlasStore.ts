@@ -31,7 +31,22 @@ export interface FeedState {
 }
 const RESTING: FeedState = { at: 0, old: false, loading: false, error: '' }
 
+/** A city picked on the 2D map */
+export interface Place {
+  name: string
+  lat: number
+  lon: number
+  /** Two letters, empty when not known */
+  country: string
+}
+
 interface AtlasState {
+  view: 'globe' | '2d'
+  /** What lies under the roads of the 2D map */
+  imagery: 'map' | 'satellite'
+  /** The city whose details are open */
+  city: Place | null
+  cityPage: boolean
   mode: AtlasMode
   look: AtlasLook
   unit: 'C' | 'F'
@@ -54,15 +69,17 @@ interface AtlasState {
   feeds: Record<FeedId, FeedState>
   heat: HeatMap | null
   weather: FeedState
-  keys: { ships: boolean; flights: boolean }
+  keys: { ships: boolean; flights: boolean; esri: boolean }
 }
 
 /** What stays the same the next time Rêves opens */
-const SAVED = ['mode', 'look', 'unit', 'layers', 'borders'] as const
+const SAVED = ['view', 'imagery', 'mode', 'look', 'unit', 'layers', 'borders'] as const
 const saved = ((): Partial<AtlasState> => {
   try {
     const s = JSON.parse(localStorage.getItem('reves-atlas') ?? '{}')
     return {
+      ...(['globe', '2d'].includes(s.view) && { view: s.view }),
+      ...(['map', 'satellite'].includes(s.imagery) && { imagery: s.imagery }),
       ...(['map', 'weather', 'live'].includes(s.mode) && { mode: s.mode }),
       ...(['satellite', 'lines', 'ascii'].includes(s.look) && { look: s.look }),
       ...(['C', 'F'].includes(s.unit) && { unit: s.unit }),
@@ -75,6 +92,10 @@ const saved = ((): Partial<AtlasState> => {
 })()
 
 export const useAtlas = create<AtlasState>(() => ({
+  view: 'globe',
+  imagery: 'map',
+  city: null,
+  cityPage: false,
   mode: 'map',
   look: 'satellite',
   unit: 'C',
@@ -93,7 +114,7 @@ export const useAtlas = create<AtlasState>(() => ({
   feeds: { flights: RESTING, ships: RESTING, satellites: RESTING, events: RESTING },
   heat: null,
   weather: RESTING,
-  keys: { ships: false, flights: false },
+  keys: { ships: false, flights: false, esri: false },
   ...saved
 }))
 useAtlas.subscribe((s, before) => {
@@ -182,4 +203,5 @@ export async function refreshKeys(): Promise<void> {
   useAtlas.setState({ keys: data })
 }
 
-export const openCountry = (country: Country | null, tab: 'overview' | 'notes' = 'overview'): void => useAtlas.setState({ country, tab })
+export const openCountry = (country: Country | null, tab: 'overview' | 'notes' = 'overview'): void => useAtlas.setState({ country, tab, city: null, cityPage: false })
+export const openCity = (city: Place | null): void => useAtlas.setState({ city, tab: 'overview', country: null, cityPage: false })

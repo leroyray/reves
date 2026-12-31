@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Panel, PanelGroup, PanelResizeHandle } from 'react-resizable-panels'
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, House, Info, RotateCw, Star, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookA, ChevronDown, ChevronUp, ExternalLink, House, Info, RotateCw, Star, X } from 'lucide-react'
 import type { TabItem } from '@shared/types'
+import { WordBubble } from '@/modules/dictionary/WordBubble'
 import { rememberWebTab } from '@/store/useAppStore'
 import { AddressBar } from './AddressBar'
 import { Bookmarks } from './Bookmarks'
 import { DownloadsButton, DownloadsPanel } from './DownloadsPanel'
 import { HistoryButton, HistoryPanel } from './HistoryPanel'
 import { NotesPanel } from './NotesPanel'
+import { LoginMenu, SaveBanner } from './Passwords'
 import { AskBanner, SiteButton } from './SiteAccess'
+import { GuardButton } from './WebGuard'
+import { showSettings } from '../SettingsView'
 import { StartPage } from './StartPage'
-import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
+import { activeWebTab, goHome, goTo, hostOf, isGoogleSignIn, openInNormalBrowser, pageKey, reload, setPage, setPlace, useBrowser, usePage, useSide, viewOf } from './browserStore'
 import './browser.css'
 
 /** One web tab: its bars, the page, and a note beside it. The page itself is drawn by WebLayer. */
@@ -93,6 +97,7 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       </button>
       <AddressBar tabId={tab.id} url={url} />
       <SiteButton url={url} />
+      <GuardButton tabId={tab.id} url={url} />
       <button type="button" aria-label={star} title={star} aria-pressed={saved} disabled={!url} onClick={() => useBrowser.getState().toggleBookmark({ title: tab.title, url })}>
         <Star />
       </button>
@@ -108,8 +113,29 @@ function Toolbar({ tab }: { tab: TabItem }): JSX.Element {
       </button>
       <HistoryButton />
       <DownloadsButton />
+      <DictionaryButton tabId={tab.id} />
       {loading && url && <i className="web-loading" />}
     </div>
+  )
+}
+
+function DictionaryButton({ tabId }: { tabId: string }): JSX.Element {
+  const on = useBrowser((s) => s.dictionary)
+  const label = on ? 'Dictionary is on: highlight a word to see its meaning' : 'Show the meaning of highlighted words'
+  return (
+    <button
+      type="button"
+      className="web-side-button"
+      aria-label="Dictionary"
+      aria-pressed={on}
+      title={label}
+      onClick={() => {
+        useBrowser.setState({ dictionary: !on })
+        setPage(tabId, { word: null })
+      }}
+    >
+      <BookA />
+    </button>
   )
 }
 
@@ -119,6 +145,7 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
   const [stay, setStay] = useState(false)
   const url = tab.url ?? ''
   const blocked = isGoogleSignIn(url) && !stay
+  const isProxyError = /PROXY|TUNNEL|SOCKS/.test(error ?? '')
 
   // Tells WebLayer where the page goes. Moving without changing size happens too, so after every change.
   const measure = (): void => {
@@ -155,6 +182,9 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
         </div>
       )}
       <AskBanner tabId={tab.id} />
+      <SaveBanner tabId={tab.id} />
+      <LoginMenu tabId={tab.id} />
+      <WordBubble tabId={tab.id} />
       <FindBar tabId={tab.id} />
       <div ref={ref} className="web-slot">
         {!url ? (
@@ -163,10 +193,11 @@ function PageArea({ tab }: { tab: TabItem }): JSX.Element {
           error && (
             <div className="web-blank" role="alert">
               <h2>This page could not be shown</h2>
-              <p>{error === 'This page stopped working' ? error : `${hostOf(url)} did not answer, or the address is wrong.`}</p>
+              <p>{error === 'This page stopped working' ? error : isProxyError ? 'The proxy did not answer or refused the connection.' : `${hostOf(url)} did not answer, or the address is wrong.`}</p>
               <small>{error}</small>
               <div>
                 <button type="button" className="hm-btn hm-btn-main" onClick={() => reload(tab.id)}>Try again</button>
+                {isProxyError && <button type="button" className="hm-btn" onClick={() => showSettings('browser')}>Proxy settings</button>}
                 <button type="button" className="hm-btn" onClick={() => openInNormalBrowser(url)}>Open in normal browser</button>
               </div>
             </div>

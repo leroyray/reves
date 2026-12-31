@@ -6,6 +6,8 @@ export type ModuleId =
   | 'radio'
   | 'atlas'
   | 'browser'
+  | 'flashcards'
+  | 'brain'
   | 'settings'
 
 export type ThemeMode = 'dark' | 'light' | 'system'
@@ -253,6 +255,8 @@ export interface AppSettings {
   graphNodeSize: GraphNodeSize
   /** Random notes shine for a moment, in the Space and ASCII styles */
   graphGlitter: boolean
+  /** Order of the module icons in the left rail. Empty uses the built-in order. */
+  railOrder: string[]
 }
 
 export interface AppConfig {
@@ -350,6 +354,20 @@ export const MODULES: ModuleDefinition[] = [
     shortcut: 'Ctrl+7'
   },
   {
+    id: 'flashcards',
+    label: 'Flashcards',
+    description: 'Decks of cards, shown again just before you would forget them.',
+    phase: 5,
+    shortcut: 'Ctrl+8'
+  },
+  {
+    id: 'brain',
+    label: 'Brain Atlas',
+    description: 'A 3D brain to explore, with sourced explanations of its parts and neurotransmitters.',
+    phase: 6,
+    shortcut: 'Ctrl+9'
+  },
+  {
     id: 'settings',
     label: 'Settings',
     description: 'Customize appearance, workspaces, safety rules, and CSS snippets.',
@@ -424,7 +442,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   weekStartsMonday: true,
   graphStyle: 'auto',
   graphNodeSize: 'file',
-  graphGlitter: true
+  graphGlitter: true,
+  railOrder: []
 }
 
 export function createDefaultLayout(): LayoutNode {

@@ -38,8 +38,11 @@ export function takeOver(next: SoundOwner): void {
   media.setActionHandler('seekto', next.seek ? (d) => d.seekTime !== undefined && next.seek!(d.seekTime) : null)
 }
 
+/** Another sound was started: the music or radio makes room */
+export const giveWay = (): void => owner?.pause()
+
 // A video or other sound was started in the page
-document.addEventListener('play', () => owner?.pause(), true)
+document.addEventListener('play', giveWay, true)
 
 /** What a waveform needs to know about the player it draws */
 export interface SoundSource {

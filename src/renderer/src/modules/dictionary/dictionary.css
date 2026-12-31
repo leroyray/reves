@@ -1,0 +1,36 @@
+.dict { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 12px; color: var(--fg-primary); }
+.dict svg, .dict-bubble svg { width: 14px; height: 14px; flex: none; }
+.dict button:focus-visible, .dict-bubble button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.dict > header { display: flex; align-items: center; gap: 6px; padding: 0 8px 6px; }
+.dict > header button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 4px; color: var(--fg-muted); }
+.dict > header button:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.dict h2 { margin: 0; font-size: 12px; font-weight: 600; }
+.dict > form { display: flex; align-items: center; gap: 6px; margin: 0 8px 6px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--border-subtle); background: var(--bg-input); color: var(--fg-muted); }
+.dict > form:focus-within { border-color: var(--accent); }
+.dict input { flex: 1; min-width: 0; padding: 4px 0; background: transparent; border: 0; outline: none; color: var(--fg-primary); }
+.dict input:focus-visible { outline: none; }
+.dict-languages { display: flex; gap: 4px; padding: 0 8px 8px; border-bottom: 1px solid var(--border-subtle); }
+.dict-languages button { flex: 1; padding: 3px 0; border-radius: 4px; color: var(--fg-secondary); }
+.dict button[aria-pressed='true'], .dict-bubble button[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
+.dict-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; user-select: text; }
+.dict-body > h3 { margin: 0 0 4px; font-size: 11px; font-weight: 500; color: var(--fg-muted); }
+.dict-recent { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 6px; border-radius: 4px; text-align: left; }
+.dict-recent:hover { background: var(--bg-hover); }
+.dict-recent small, .dict-note, .dict-word small { color: var(--fg-muted); }
+.dict-word { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.dict-word small { font-size: 12px; font-weight: 400; }
+.dict h4 { margin: 10px 0 4px; font-size: 11px; font-weight: 500; color: var(--accent); }
+.dict ol, .dict-bubble ol { margin: 0; padding-left: 18px; list-style: decimal; line-height: 1.55; }
+.dict li { margin-bottom: 6px; }
+.dict q { display: block; margin-top: 2px; font-style: italic; color: var(--fg-muted); }
+
+.dict-bubble { position: fixed; z-index: 45; width: 300px; max-height: min(280px, 50vh); display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-elevated); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); font-size: 12px; color: var(--fg-primary); }
+.dict-bubble header { display: flex; align-items: center; gap: 4px; }
+.dict-bubble strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dict-bubble header small { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); }
+.dict-bubble header button { flex: none; min-width: 22px; height: 20px; display: grid; place-items: center; border-radius: 4px; font-size: 10px; color: var(--fg-secondary); }
+.dict-bubble header button:hover { background: var(--bg-hover); }
+.dict-bubble > div { min-height: 0; overflow-y: auto; user-select: text; }
+.dict-bubble p { margin: 0; color: var(--fg-muted); }
+.dict-more { align-self: flex-start; color: var(--accent); }
+[data-cyberpunk] :is(.dict > form, .dict button, .dict-bubble, .dict-bubble button) { border-radius: 0; }

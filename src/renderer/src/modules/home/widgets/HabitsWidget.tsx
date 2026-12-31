@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react'
 import { newId, type Habit } from '@shared/dashboard'
 import { ACCENT_PRESETS } from '@shared/types'
@@ -22,6 +22,22 @@ export function streakOf(done: Set<string>, today: Date): number {
 const longDate = (d: Date): string =>
   d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
 
+/** Height of the Less/More line with its margin */
+const LEGEND = 24
+
+interface HeatSize { cellW: number; cellH: number; gap: number; compact: boolean }
+
+/** Squares that fit a whole year into the width, flatter when the widget is short. Compact leaves out the weekday names and shortens the months. */
+function fitHeatmap(width: number, height: number, weeks: number): HeatSize {
+  const withNames = (width - 27) / weeks
+  const compact = withNames < 6
+  const pitch = Math.max(3, compact ? width / weeks : withNames)
+  const gap = pitch >= 14 ? 3 : pitch >= 9 ? 2 : 1
+  const cellW = Math.floor((pitch - gap) * 100) / 100
+  const cellH = Math.min(cellW, Math.max(8, Math.floor(((height - 13) / 7 - gap) * 100) / 100))
+  return { cellW, cellH, gap, compact }
+}
+
 function Heatmap({ habits, color, today, mondayFirst, onPick }: {
   habits: Habit[]
   color: string
@@ -30,37 +46,52 @@ function Heatmap({ habits, color, today, mondayFirst, onPick }: {
   onPick: (day: Date) => void
 }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  const [weeks, setWeeks] = useState(26)
-  useEffect(() => {
-    if (!ref.current) return
-    const watch = new ResizeObserver(([e]) => setWeeks(Math.max(6, Math.min(53, Math.floor((e.contentRect.width - 30) / 15)))))
-    watch.observe(ref.current)
+  const year = today.getFullYear()
+  const first = startOfWeek(new Date(year, 0, 1), mondayFirst)
+  const last = startOfWeek(new Date(year, 11, 31), mondayFirst)
+  // Rounded, because a clock change makes one of the weeks an hour longer or shorter
+  const weeks = Math.round((last.getTime() - first.getTime()) / (7 * 86_400_000)) + 1
+  const [size, setSize] = useState<HeatSize>({ cellW: 12, cellH: 12, gap: 3, compact: false })
+  useLayoutEffect(() => {
+    const heat = ref.current
+    const body = heat?.closest<HTMLElement>('.hm-widget-body')
+    if (!heat || !body) return
+    const measure = (): void => {
+      const above = heat.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop
+      const below = parseFloat(getComputedStyle(body).paddingBottom) + LEGEND
+      const next = fitHeatmap(heat.clientWidth, body.clientHeight - above - below, weeks)
+      setSize((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(body)
+    // Its height changes when habits are added or removed, which moves the heatmap
+    if (heat.parentElement) watch.observe(heat.parentElement)
     return () => watch.disconnect()
-  }, [])
+  }, [weeks])
 
   const counts = new Map<string, number>()
   habits.forEach((h) => new Set(h.done).forEach((d) => counts.set(d, (counts.get(d) ?? 0) + 1)))
-  const first = addDays(startOfWeek(today, mondayFirst), -7 * (weeks - 1))
   const names = weekdayNames(mondayFirst)
-  let lastMonth = -1
 
   return (
     <div ref={ref} className="hm-heat" style={{ '--habit': color } as React.CSSProperties}>
-      <div className="hm-heat-grid">
-        <div className="hm-heat-days" aria-hidden="true">
-          <i />
-          {names.map((n, i) => <i key={n}>{i % 2 === 0 ? n : ''}</i>)}
-        </div>
+      <div className="hm-heat-grid" style={{ '--cell-w': `${size.cellW}px`, '--cell-h': `${size.cellH}px`, '--gap': `${size.gap}px` } as React.CSSProperties}>
+        {!size.compact && (
+          <div className="hm-heat-days" aria-hidden="true">
+            <i />
+            {names.map((n, i) => <i key={n}>{i % 2 === 0 ? n : ''}</i>)}
+          </div>
+        )}
         {Array.from({ length: weeks }, (_, w) => {
-          const start = addDays(first, w * 7)
-          const month = start.getMonth()
-          const label = month !== lastMonth && w < weeks - 1 ? start.toLocaleDateString('en-US', { month: 'short' }) : ''
-          lastMonth = month
+          const days = Array.from({ length: 7 }, (_, d) => addDays(first, w * 7 + d))
+          const month = days.find((d) => d.getDate() === 1 && d.getFullYear() === year)
+          const label = month?.toLocaleDateString('en-US', { month: size.compact ? 'narrow' : 'short' }) ?? ''
           return (
             <div key={w} className="hm-heat-week">
               <i aria-hidden="true">{label}</i>
-              {Array.from({ length: 7 }, (_, d) => {
-                const day = addDays(start, d)
+              {days.map((day, d) => {
+                if (day.getFullYear() !== year) return <span key={d} className="is-outside" />
                 if (day > today) return <span key={d} className="is-future" />
                 const n = counts.get(dayKey(day)) ?? 0
                 const level = n === 0 ? 0 : Math.max(1, Math.ceil((n / Math.max(1, habits.length)) * 4))

@@ -23,6 +23,8 @@
   "include": [
     "src/renderer/src/**/*",
     "src/preload/index.d.ts",
+    "src/preload/webPage.ts",
+    "src/preload/wordPicker.ts",
     "src/shared/**/*"
   ]
 }

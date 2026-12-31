@@ -111,18 +111,24 @@ export function CountryPanel({ country, notes }: { country: Country; notes: Vaul
           </footer>
         </>
       ) : (
-        <CountryNotes key={country.code} country={country} notes={notes} />
+        <PlaceNotes key={country.code} name={country.name} notes={notes} create={(title) => createCountryNote(country, title)} set={(path, belongs) => setCountry(path, country, belongs)} />
       )}
     </aside>
   )
 }
 
-function CountryNotes({ country, notes }: { country: Country; notes: VaultFile[] }): JSX.Element {
+interface PlaceNotesProps {
+  name: string
+  notes: VaultFile[]
+  create: (title: string) => Promise<string | null>
+  set: (path: string, belongs: boolean) => Promise<boolean>
+}
+export function PlaceNotes({ name: place, notes, create: make, set }: PlaceNotesProps): JSX.Element {
   const openFileTab = useAppStore((s) => s.openFileTab)
   const atlasFolder = useAppStore((s) => s.config.settings.atlasFolder)
   const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState<'new' | 'existing' | null>(null)
-  const [title, setTitle] = useState(country.name)
+  const [title, setTitle] = useState(place)
   const [query, setQuery] = useState('')
   const { find } = useNotes()
   const wasListed = useRef(false)
@@ -153,14 +159,14 @@ function CountryNotes({ country, notes }: { country: Country; notes: VaultFile[]
     )
   }
   const create = async (): Promise<void> => {
-    const path = await createCountryNote(country, title)
+    const path = await make(title)
     if (path) setOpen(path)
     setAdding(null)
   }
   return (
     <>
       <div className="at-scroll">
-        {notes.length === 0 && !adding && <p className="at-empty">No notes about {country.name} yet. Notes you add here are ordinary files, and show as a marker on the globe.</p>}
+        {notes.length === 0 && !adding && <p className="at-empty">No notes about {place} yet. Notes you add here are ordinary files.</p>}
         <ul className="at-notes">
           {notes.map((n) => (
             <li key={n.path}>
@@ -168,7 +174,7 @@ function CountryNotes({ country, notes }: { country: Country; notes: VaultFile[]
                 <FileText />
                 <span>{n.stem}<small>{n.folder || 'Main folder'}</small></span>
               </button>
-              <button type="button" className="at-icon" aria-label={`Take ${n.stem} off ${country.name}`} title="Take off this country (keeps the file)" onClick={() => void setCountry(n.path, country, false)}><Unlink /></button>
+              <button type="button" className="at-icon" aria-label={`Take ${n.stem} off ${place}`} title="Take off this place (keeps the file)" onClick={() => void set(n.path, false)}><Unlink /></button>
             </li>
           ))}
         </ul>
@@ -178,7 +184,7 @@ function CountryNotes({ country, notes }: { country: Country; notes: VaultFile[]
             <ul className="at-notes">
               {find(query, 30).filter((n) => !notes.some((m) => isSamePath(m.path, n.path))).map((n) => (
                 <li key={n.path}>
-                  <button type="button" onClick={() => void setCountry(n.path, country, true).then((ok) => ok && setAdding(null))}>
+                  <button type="button" onClick={() => void set(n.path, true).then((ok) => ok && setAdding(null))}>
                     <FileText />
                     <span>{n.stem}<small>{n.folder || 'Main folder'}</small></span>
                   </button>

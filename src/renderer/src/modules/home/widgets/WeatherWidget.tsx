@@ -31,7 +31,7 @@ export function Sky({ sky }: { sky: SkyState }): JSX.Element {
   return (
     <>
       <canvas ref={ref} className="hm-sky" aria-hidden="true" data-sky={isDay ? 'day' : 'night'} data-code={code} />
-      {cyber && <CanvasFilter source={ref} cell={8} />}
+      {cyber && <CanvasFilter source={ref} />}
     </>
   )
 }

@@ -70,6 +70,7 @@ export interface Stroke {
 export interface BorderLines {
   draw: (scene: { map: WorldMap; borders: Borders; view: View; dpr: number; under: Stroke; over: Stroke; /** The far side, for a globe that can be seen through */ behind?: Stroke }) => void
   clear: () => void
+  free: () => void
 }
 
 /** For each piece: both ends, how far along the line it starts, the reach of the line and whether it is dashed */
@@ -157,6 +158,7 @@ export function createBorderLines(canvas: HTMLCanvasElement): BorderLines | null
     clear: () => {
       if (!isClear) gl.clear(gl.COLOR_BUFFER_BIT)
       isClear = true
-    }
+    },
+    free: () => gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
 }

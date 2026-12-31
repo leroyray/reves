@@ -777,6 +777,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (!ok) return
     }
 
+    // Open notes may link to this one, or be this one, and have edits that are not saved yet
+    await flushAll()
     const res = await window.reves.fs.rename(targetPath, newName.trim())
     if (!res.ok || !res.data) {
       get().notify(res.error ?? 'Rename failed.', 'error')

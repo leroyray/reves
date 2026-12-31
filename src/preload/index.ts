@@ -1,8 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AtlasAnswer, AtlasAnswers, AtlasKeys, AtlasRequest } from '@shared/atlas'
+import type { ExportChoice, FlashcardCall, FlashcardCalls, ImportResult } from '@shared/flashcards'
 import type { RadioData } from '@shared/radio'
-import type { BrowserData, Download, Sense, SiteChoices, WebEvent } from '@shared/browser'
+import type { BrowserData, Download, GuardChange, Sense, SiteChoices, WebEvent, WebGuard } from '@shared/browser'
 import { IPC_CHANNELS } from '@shared/channels'
+import type { Passwords } from '@shared/passwords'
 import type { SongNote } from '@shared/music'
 import type {
   AppConfig,
@@ -80,6 +82,8 @@ export interface RevesAPI {
       content: string,
       overwrite?: boolean
     ) => Promise<OperationResult<void>>
+    /** Whether Rêves itself put this text in the file, and not another program */
+    isOwnText: (filePath: string, text: string) => Promise<OperationResult<boolean>>
     createFile: (
       parentDir: string,
       name: string,
@@ -147,6 +151,16 @@ export interface RevesAPI {
     get: <K extends AtlasRequest['kind']>(request: Extract<AtlasRequest, { kind: K }>) => Promise<OperationResult<AtlasAnswer<AtlasAnswers[K]>>>
     saveKeys: (keys: AtlasKeys) => Promise<OperationResult<void>>
   }
+  flashcards: {
+    call: <K extends FlashcardCall>(call: K, ...args: Parameters<FlashcardCalls[K]>) => Promise<OperationResult<ReturnType<FlashcardCalls[K]>>>
+    pickPackage: () => Promise<OperationResult<string>>
+    pathOf: (file: File) => string
+    importPackage: (file: string, progress: boolean) => Promise<OperationResult<ImportResult>>
+    exportPackage: (choice: ExportChoice, name: string) => Promise<OperationResult<{ notes: number; cards: number; missing: string[]; file: string }>>
+    /** Copies a picture or sound into the media folder, and gives back its name there */
+    addMedia: (name: string, file: File | Blob) => Promise<OperationResult<string>>
+    openMedia: (name: string) => Promise<OperationResult<void>>
+  }
   radio: {
     load: () => Promise<OperationResult<{ data: RadioData; damaged: boolean }>>
     save: (data: RadioData) => Promise<OperationResult<void>>
@@ -164,10 +178,30 @@ export interface RevesAPI {
     forgetSites: () => Promise<OperationResult<void>>
     /** Answers a website that asked. `null` refuses once. */
     answer: (id: number, to: 'allow' | 'block' | null) => Promise<OperationResult<void>>
+    /** Ad blocking and the proxy */
+    guard: () => Promise<OperationResult<WebGuard>>
+    setGuard: (change: GuardChange) => Promise<OperationResult<WebGuard>>
+    updateLists: () => Promise<OperationResult<void>>
+    checkProxy: () => Promise<OperationResult<WebGuard>>
     downloads: () => Promise<OperationResult<Download[]>>
     /** Dragging starts a drag that every program accepts */
     download: (id: number, action: 'show' | 'cancel' | 'remove' | 'drag') => Promise<OperationResult<void>>
     onEvent: (cb: (event: WebEvent) => void) => () => void
+  }
+  passwords: {
+    list: () => Promise<OperationResult<Passwords>>
+    switch: (on: boolean) => Promise<OperationResult<void>>
+    /** Fills a login into the page that asked for it */
+    fill: (webContentsId: number, id: string) => Promise<OperationResult<void>>
+    /** Answers whether a login that was just used is saved */
+    offer: (id: number, answer: 'save' | 'never' | 'no') => Promise<OperationResult<void>>
+    reveal: (id: string) => Promise<OperationResult<string>>
+    copy: (id: string) => Promise<OperationResult<void>>
+    /** Without a password, the saved one stays */
+    edit: (id: string, to: { user: string; password?: string }) => Promise<OperationResult<void>>
+    remove: (id: string) => Promise<OperationResult<void>>
+    /** Lets a website offer to save again */
+    allow: (site: string) => Promise<OperationResult<void>>
   }
 }
 
@@ -219,6 +253,7 @@ const api: RevesAPI = {
     readFileText: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.FS_READ_FILE_TEXT, filePath),
     writeFileText: (filePath, content, overwrite) =>
       ipcRenderer.invoke(IPC_CHANNELS.FS_WRITE_FILE_TEXT, filePath, content, overwrite),
+    isOwnText: (filePath, text) => ipcRenderer.invoke(IPC_CHANNELS.FS_IS_OWN_TEXT, filePath, text),
     createFile: (parentDir, name, initialContent) =>
       ipcRenderer.invoke(IPC_CHANNELS.FS_CREATE_FILE, parentDir, name, initialContent),
     createFolder: (parentDir, name) =>
@@ -291,6 +326,20 @@ const api: RevesAPI = {
     get: (request) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_GET, request),
     saveKeys: (keys) => ipcRenderer.invoke(IPC_CHANNELS.ATLAS_SAVE_KEYS, keys)
   },
+  flashcards: {
+    call: (call, ...args) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_CALL, call, args),
+    pickPackage: () => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_PICK),
+    pathOf: (file) => webUtils.getPathForFile(file),
+    importPackage: (file, progress) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_IMPORT, file, progress),
+    exportPackage: (choice, name) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_EXPORT, choice, name),
+    addMedia: async (name, file) =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.FLASHCARDS_ADD_MEDIA,
+        name,
+        (file instanceof File && webUtils.getPathForFile(file)) || new Uint8Array(await file.arrayBuffer())
+      ),
+    openMedia: (name) => ipcRenderer.invoke(IPC_CHANNELS.FLASHCARDS_OPEN_MEDIA, name)
+  },
   radio: {
     load: () => ipcRenderer.invoke(IPC_CHANNELS.RADIO_LOAD),
     save: (data) => ipcRenderer.invoke(IPC_CHANNELS.RADIO_SAVE, data)
@@ -303,6 +352,10 @@ const api: RevesAPI = {
     setSite: (origin, senses, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITE_SET, origin, senses, to),
     forgetSites: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SITES_FORGET),
     answer: (id, to) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_ANSWER, id, to),
+    guard: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GUARD),
+    setGuard: (change) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_GUARD_SET, change),
+    updateLists: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_LISTS_UPDATE),
+    checkProxy: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_PROXY_CHECK),
     downloads: () => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOADS),
     download: (id, action) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_DOWNLOAD_ACTION, id, action),
     selection: (id) => ipcRenderer.invoke(IPC_CHANNELS.BROWSER_SELECTION, id),
@@ -311,6 +364,17 @@ const api: RevesAPI = {
       ipcRenderer.on(IPC_CHANNELS.BROWSER_EVENT, listener)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.BROWSER_EVENT, listener)
     }
+  },
+  passwords: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_LIST),
+    switch: (on) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_SWITCH, on),
+    fill: (webContentsId, id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_FILL, webContentsId, id),
+    offer: (id, answer) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_OFFER, id, answer),
+    reveal: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_REVEAL, id),
+    copy: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_COPY, id),
+    edit: (id, to) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_EDIT, id, to),
+    remove: (id) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_REMOVE, id),
+    allow: (site) => ipcRenderer.invoke(IPC_CHANNELS.PASSWORDS_ALLOW, site)
   }
 }
 

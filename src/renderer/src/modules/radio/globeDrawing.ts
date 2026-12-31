@@ -115,6 +115,18 @@ export function drawHalo(ctx: CanvasRenderingContext2D, { x, y, r }: View, ink: 
   ctx.globalAlpha = 1
 }
 
+/** Lines lit like a neon tube, over a picture made of characters */
+export function strokeNeon(ctx: CanvasRenderingContext2D, path: Path2D, ink: GlobeInk, width: number): void {
+  // The dark edge first keeps the characters from swallowing the glow
+  for (const [color, alpha, wide] of [[ink.label, 0.3, width + 1.5], [ink.accent, 0.07, width + 3.5], [ink.accent, 0.14, width + 1.2], [ink.signal, 0.68, width * 0.8]] as const) {
+    ctx.strokeStyle = color
+    ctx.globalAlpha = alpha
+    ctx.lineWidth = wide
+    ctx.stroke(path)
+  }
+  ctx.globalAlpha = 1
+}
+
 /** For borders in dispute */
 export const DASH = [5, 4]
 
