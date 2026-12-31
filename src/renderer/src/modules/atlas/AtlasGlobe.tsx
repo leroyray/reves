@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react'
 import type { AtlasEvent, EventKind, Flight, Ship } from '@shared/atlas'
 import { createAsciiEarth } from '@/modules/radio/asciiEarth'
-import { angle, between, drawEarth, DASH, strokeNeon, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
+import { angle, between, drawEarth, DASH, neonStrokes, strokeNeon, projector, toLatLon, toVec, trace, type GlobeInk, type LatLon, type Vec, type View } from '@/modules/radio/globeDrawing'
 import { useAppStore } from '@/store/useAppStore'
 import { noise, useAccent, useCyber, wantsStillness } from '@/theme/cyber'
 import { ask, openCountry, useAtlas, type FeedId, type Followed, type Sat } from './atlasStore'
+import { createBorderLines } from './borderLines'
 import { earthColours, mix } from './earthColours'
 import { areaAt, CITIES, coarseMap, CONTINENTS, COUNTRIES, countryOf, fineMap, loadFineMap, OCEANS, shapeAt, shapeOf, WEATHER_CITIES, zoomFor, type Area, type City, type Country, type Shape } from './geo'
 import { createSkin, type Skin } from './skin'
@@ -75,6 +76,8 @@ export interface GlobeControls {
 
 export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: React.MutableRefObject<GlobeControls | null> }): JSX.Element {
   const back = useRef<HTMLCanvasElement>(null)
+  const picture = useRef<HTMLCanvasElement>(null)
+  const middle = useRef<HTMLCanvasElement>(null)
   const ref = useRef<HTMLCanvasElement>(null)
   const state = useAtlas()
   const accent = useAccent()
@@ -119,6 +122,11 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
     const ctx = canvas.getContext('2d')!
     const surface = back.current!
     const skin: Skin | null = createSkin(surface)
+    // Below the borders, for the globe made of characters
+    const asciiCanvas = picture.current!
+    const asciiCtx = asciiCanvas.getContext('2d')!
+    const lineCanvas = middle.current!
+    const borderLines = createBorderLines(lineCanvas)
     const asciiEarth = createAsciiEarth()
     const m = {
       center: { lat: 18, lon: -20 } as LatLon,
@@ -191,6 +199,13 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
           // The lines below stand in for the picture. Tried again later.
           setTimeout(() => (asked = false), 30_000)
         })
+    }
+    /** The detailed map takes a while to read, so only once it is about to be needed */
+    let isFineAsked = false
+    const wantFineMap = (): void => {
+      if (isFineAsked) return
+      isFineAsked = true
+      loadFineMap().then(start, () => (isFineAsked = false))
     }
     const loadPatch = async (): Promise<void> => {
       const v = view()
@@ -299,7 +314,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       }
 
       const ratio = window.devicePixelRatio || 1
-      for (const c of [canvas, surface]) {
+      for (const c of [canvas, surface, lineCanvas]) {
         if (c.width !== Math.round(width * ratio) || c.height !== Math.round(height * ratio)) {
           c.width = Math.round(width * ratio)
           c.height = Math.round(height * ratio)
@@ -307,6 +322,13 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
       ctx.clearRect(0, 0, width, height)
+      // It takes up next to no memory in the other looks. Setting the size also clears it.
+      const isText = s.look === 'ascii'
+      const [asciiWidth, asciiHeight] = isText ? [canvas.width, canvas.height] : [1, 1]
+      if (asciiCanvas.width !== asciiWidth || asciiCanvas.height !== asciiHeight) {
+        asciiCanvas.width = asciiWidth
+        asciiCanvas.height = asciiHeight
+      }
       const style = getComputedStyle(canvas)
       const isPhoto = s.look === 'satellite'
       const text = isPhoto ? '#ffffff' : style.getPropertyValue('--fg-primary').trim()
@@ -343,22 +365,39 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       }
 
       // Borders and coasts, except islands too small to see
+      if (v.r * RAD > 7) wantFineMap()
       const map = (v.r * RAD > 9 ? fineMap() : null) ?? coarseMap()
-      const lines = map.lines.filter((l) => l.reach * v.r > 1.5 && isNear(l.middle, l.reach) && l.style[s.borders] !== 'none')
+      const isDrawn = s.look === 'lines' || (isPhoto && !showsPhoto && !heat)
+      const lineInk = isPhoto ? { ...ink, accent: '#6aa9ff', coast: '#b9d6ff' } : ink
+      const thin = Math.min(1.5, 0.75 + m.zoom * 0.08)
+      if (borderLines) {
+        borderLines.draw({
+          map, borders: s.borders, view: v, dpr: ratio,
+          strokes: isDrawn
+            ? [{ color: lineInk.accent, alpha: 0.3, width: 5 }, { color: lineInk.coast, alpha: 1, width: 1.5 }]
+            : isText
+              ? neonStrokes(ink, thin)
+              : [{ color: '#000000', alpha: 0.25, width: 2.4 }, { color: '#ffffff', alpha: 0.78, width: thin }],
+          behind: isDrawn && m.zoom <= 1.6 ? { color: lineInk.accent, alpha: 0.2, width: 1 } : undefined
+        })
+      }
+      const lines = borderLines ? [] : map.lines.filter((l) => l.reach * v.r > 1.5 && isNear(l.middle, l.reach) && l.style[s.borders] !== 'none')
       const dashed = lines.filter((l) => l.style[s.borders] === 'dashed').map((l) => l.points)
       const solid = lines.filter((l) => l.style[s.borders] === 'line').map((l) => l.points)
-      if (s.look === 'lines' || (isPhoto && !showsPhoto && !heat)) drawEarth(ctx, v, isPhoto ? { ...ink, accent: '#6aa9ff', coast: '#b9d6ff' } : ink, false, solid, m.zoom > 1.6, dashed)
+      if (isDrawn) drawEarth(ctx, v, lineInk, false, solid, m.zoom > 1.6, dashed)
       else {
-        if (s.look === 'ascii') {
-          asciiEarth(ctx, { view: v, width, height, dpr: ratio, colours: earthColours(s.accent, text, s.cyber), evenGlow: true, small: false, time: still ? 0 : now / 1000, colourAt: heat ? (lat, lon) => heatColour(heatAt(heat, { lat, lon }), neon) : undefined })
+        if (isText) {
+          asciiCtx.setTransform(ratio, 0, 0, ratio, 0, 0)
+          asciiCtx.clearRect(0, 0, width, height)
+          asciiEarth(asciiCtx, { view: v, width, height, dpr: ratio, colours: earthColours(s.accent, text, s.cyber), evenGlow: true, small: false, time: still ? 0 : now / 1000, colourAt: heat ? (lat, lon) => heatColour(heatAt(heat, { lat, lon }), neon) : undefined })
         }
         ctx.lineJoin = 'round'
         for (const [paths, dash] of [[solid, []], [dashed, DASH]] as const) {
+          if (paths.length === 0) continue
           const { front } = trace(paths, project)
           ctx.setLineDash(dash as number[])
-          const width = Math.min(1.5, 0.75 + m.zoom * 0.08)
-          if (s.look === 'ascii') {
-            strokeNeon(ctx, front, ink, width)
+          if (isText) {
+            strokeNeon(ctx, front, ink, thin)
             continue
           }
           ctx.strokeStyle = '#000000'
@@ -367,7 +406,7 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
           ctx.stroke(front)
           ctx.strokeStyle = '#ffffff'
           ctx.globalAlpha = 0.78
-          ctx.lineWidth = width
+          ctx.lineWidth = thin
           ctx.stroke(front)
         }
         ctx.setLineDash([])
@@ -698,7 +737,9 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
 
       const isBusy = m.goal !== null || m.zoomGoal !== null || m.shift !== shift || [...glows.values()].some((g) => (hover?.shape === g.shape ? g.alpha < 1 : true))
       const turns = s.mode === 'map' && !m.free && !m.inside && !s.country && !still && m.zoom === 1
-      if (turns || isBusy) frame = requestAnimationFrame(draw)
+      if (isBusy) frame = requestAnimationFrame(draw)
+      // It turns by less than a pixel at a time, so half the frames look the same
+      else if (turns) pause = setTimeout(start, s.look === 'ascii' ? 60 : 25)
       else if (isLive || (s.look === 'ascii' && !still)) pause = setTimeout(start, still ? 1000 : isLive ? 33 : 90)
       else if (hover && now - hover.since < HOVER_MS) pause = setTimeout(start, HOVER_MS - (now - hover.since) + 10)
     }
@@ -914,7 +955,6 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
     globe.current.heat()
     const open = scene.current.country
     if (open) aim(open, zoomFor(open))
-    void loadFineMap().then(start)
 
     const observer = new ResizeObserver(start)
     observer.observe(canvas)
@@ -940,6 +980,12 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
       canvas.removeEventListener('keydown', key)
       globe.current = null
       controls.current = null
+      // Only once the canvases are out of the page, as React can start a page twice on the same ones
+      setTimeout(() => {
+        if (canvas.isConnected) return
+        skin?.free()
+        borderLines?.free()
+      })
     }
   }, [])
 
@@ -947,6 +993,8 @@ export function AtlasGlobe({ noted, controls }: { noted: Set<string>; controls: 
   return (
     <>
       <canvas ref={back} aria-hidden="true" className="at-canvas" />
+      <canvas ref={picture} aria-hidden="true" className="at-canvas" />
+      <canvas ref={middle} aria-hidden="true" className="at-canvas" />
       <canvas ref={ref} role="application" tabIndex={0} aria-label={label} className="at-canvas at-globe" />
     </>
   )

@@ -115,13 +115,25 @@ export function drawHalo(ctx: CanvasRenderingContext2D, { x, y, r }: View, ink: 
   ctx.globalAlpha = 1
 }
 
-/** Lines lit like a neon tube, over a picture made of characters */
+export interface Stroke {
+  /** As #rrggbb */
+  color: string
+  alpha: number
+  width: number
+}
+/** Lines lit like a neon tube, over a picture made of characters. The lowest stroke comes first. */
+export const neonStrokes = (ink: GlobeInk, width: number): Stroke[] => [
+  // The dark edge keeps the characters from swallowing the glow
+  { color: ink.label, alpha: 0.3, width: width + 1.5 },
+  { color: ink.accent, alpha: 0.07, width: width + 3.5 },
+  { color: ink.accent, alpha: 0.14, width: width + 1.2 },
+  { color: ink.signal, alpha: 0.68, width: width * 0.8 }
+]
 export function strokeNeon(ctx: CanvasRenderingContext2D, path: Path2D, ink: GlobeInk, width: number): void {
-  // The dark edge first keeps the characters from swallowing the glow
-  for (const [color, alpha, wide] of [[ink.label, 0.3, width + 1.5], [ink.accent, 0.07, width + 3.5], [ink.accent, 0.14, width + 1.2], [ink.signal, 0.68, width * 0.8]] as const) {
-    ctx.strokeStyle = color
-    ctx.globalAlpha = alpha
-    ctx.lineWidth = wide
+  for (const stroke of neonStrokes(ink, width)) {
+    ctx.strokeStyle = stroke.color
+    ctx.globalAlpha = stroke.alpha
+    ctx.lineWidth = stroke.width
     ctx.stroke(path)
   }
   ctx.globalAlpha = 1
