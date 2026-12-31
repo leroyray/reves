@@ -1,5 +1,5 @@
 /** Borders and coasts, drawn by the graphics card. Stroking this many points on a 2D canvas keeps a whole processor core busy. */
-import { angle, DASH, type View } from '@/modules/radio/globeDrawing'
+import { angle, DASH, type Stroke, type View } from '@/modules/radio/globeDrawing'
 import type { Borders, WorldMap } from './geo'
 
 // Every piece of a line is a small rectangle, which the second shader rounds off
@@ -37,10 +37,13 @@ void main() {
 
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform float radius, wide, thin;
+uniform float radius;
 // Dash, gap, and how wide the lines on the far side are
 uniform vec3 gaps;
-uniform vec4 under, over, behind;
+uniform vec4 behind;
+// The strokes that make up a line, the lowest first
+uniform vec4 inks[4];
+uniform float widths[4];
 in vec2 at;
 flat in vec2 from, to;
 flat in vec2 dash;
@@ -56,20 +59,15 @@ void main() {
     color = vec4(behind.rgb * faint, faint);
     return;
   }
-  float low = under.a * clamp(wide * .5 + .5 - d, 0., 1.);
-  float high = over.a * clamp(thin * .5 + .5 - d, 0., 1.);
-  color = vec4(over.rgb * high + under.rgb * low * (1. - high), high + low * (1. - high));
+  color = vec4(0.);
+  for (int i = 0; i < 4; i++) {
+    float share = inks[i].a * clamp(widths[i] * .5 + .5 - d, 0., 1.);
+    color = vec4(inks[i].rgb * share, share) + color * (1. - share);
+  }
 }`
 
-export interface Stroke {
-  /** As #rrggbb */
-  color: string
-  alpha: number
-  width: number
-}
 export interface BorderLines {
-  draw: (scene: { map: WorldMap; borders: Borders; view: View; dpr: number; under: Stroke; over: Stroke; /** The far side, for a globe that can be seen through */ behind?: Stroke }) => void
-  clear: () => void
+  draw: (scene: { map: WorldMap; borders: Borders; view: View; dpr: number; /** Up to four, the lowest first */ strokes: Stroke[]; /** The far side, for a globe that can be seen through */ behind?: Stroke }) => void
   free: () => void
 }
 
@@ -125,15 +123,14 @@ export function createBorderLines(canvas: HTMLCanvasElement): BorderLines | null
   gl.blendEquation(gl.MAX)
   gl.clearColor(0, 0, 0, 0)
 
-  const names = ['size', 'middle', 'turn', 'radius', 'wide', 'thin', 'least', 'gaps', 'under', 'over', 'behind'] as const
+  const names = ['size', 'middle', 'turn', 'radius', 'wide', 'least', 'gaps', 'inks', 'widths', 'behind'] as const
   const u = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(program, n)])) as Record<(typeof names)[number], WebGLUniformLocation | null>
   const ink = ({ color, alpha }: Stroke): [number, number, number, number] => [...([1, 3, 5].map((i) => parseInt(color.trim().slice(i, i + 2), 16) / 255) as [number, number, number]), alpha]
   const RAD = Math.PI / 180
   let held: { map: WorldMap; borders: Borders; count: number } | null = null
-  let isClear = false
 
   return {
-    draw: ({ map, borders, view, dpr, under, over, behind }) => {
+    draw: ({ map, borders, view, dpr, strokes, behind }) => {
       if (held?.map !== map || held.borders !== borders) {
         const pieces = piecesOf(map, borders)
         gl.bufferData(gl.ARRAY_BUFFER, pieces, gl.STATIC_DRAW)
@@ -145,19 +142,14 @@ export function createBorderLines(canvas: HTMLCanvasElement): BorderLines | null
       gl.uniform2f(u.middle, view.x * dpr, view.y * dpr)
       gl.uniform2f(u.turn, view.center.lat * RAD, view.center.lon * RAD)
       gl.uniform1f(u.radius, view.r * dpr)
-      gl.uniform1f(u.wide, under.width * dpr)
-      gl.uniform1f(u.thin, over.width * dpr)
+      gl.uniform1f(u.wide, Math.max(...strokes.map((s) => s.width)) * dpr)
       gl.uniform1f(u.least, 1.5 * dpr)
       gl.uniform3f(u.gaps, DASH[0] * dpr, DASH[1] * dpr, (behind?.width ?? 0) * dpr)
       gl.uniform4f(u.behind, ...ink(behind ?? { color: '#000000', alpha: 0, width: 0 }))
-      gl.uniform4f(u.under, ...ink(under))
-      gl.uniform4f(u.over, ...ink(over))
+      const all = [0, 1, 2, 3].map((i) => strokes[i] ?? { color: '#000000', alpha: 0, width: 0 })
+      gl.uniform4fv(u.inks, all.flatMap(ink))
+      gl.uniform1fv(u.widths, all.map((s) => s.width * dpr))
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, held.count)
-      isClear = false
-    },
-    clear: () => {
-      if (!isClear) gl.clear(gl.COLOR_BUFFER_BIT)
-      isClear = true
     },
     free: () => gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
